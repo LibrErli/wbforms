@@ -427,34 +427,47 @@ async def entity_search(q: str = Query(..., min_length=1), limit: int = 10, lang
 
 
 @router.get("/api/wikidata-search")
-async def wikidata_search(q: str = Query(..., min_length=1), limit: int = 20, language: str = "de") -> list[dict]:
+async def wikidata_search(
+    q: str = Query(..., min_length=1),
+    limit: int = 20,
+    language: str = "de",
+    sroffset: int = Query(0, ge=0),
+) -> dict:
     """Proxy to Wikidata's search API (action=query, list=search) to avoid CORS issues.
 
     Uses list=search instead of wbsearchentities because wbsearchentities only matches
     labels/aliases verbatim — list=search finds e.g. 'Grimm' inside 'Friedrich Melchior Grimm'.
     On www.wikidata.org items live in namespace 0 (120 is Property), unlike wikibase.cloud
     instances where items are in namespace 120.
+
+    Pagination: pass the ``continue`` value (sroffset) from a previous response as
+    ``sroffset`` to fetch the next page; the response carries the next ``continue``
+    (None when exhausted) plus ``totalhits``.
     """
+    params = {
+        "action": "query",
+        "format": "json",
+        "uselang": language,
+        "list": "search",
+        "formatversion": 2,
+        "srsearch": q,
+        "srnamespace": "0",
+        "srlimit": limit,
+        "srprop": "size|wordcount|timestamp|snippet|titlesnippet|extensiondata|redirecttitle|sectiontitle",
+    }
+    if sroffset:
+        params["sroffset"] = sroffset
     async with httpx.AsyncClient() as client:
         resp = await client.get(
             "https://www.wikidata.org/w/api.php",
-            params={
-                "action": "query",
-                "format": "json",
-                "uselang": language,
-                "list": "search",
-                "formatversion": 2,
-                "srsearch": q,
-                "srnamespace": "0",
-                "srlimit": limit,
-                "srprop": "size|wordcount|timestamp|snippet|titlesnippet|extensiondata|redirecttitle|sectiontitle",
-            },
+            params=params,
             headers={"User-Agent": get_default_user_agent()},
             timeout=10.0,
         )
         resp.raise_for_status()
+        payload = resp.json()
         results = []
-        for r in resp.json().get("query", {}).get("search", []):
+        for r in payload.get("query", {}).get("search", []):
             def clean_html(text):
                 return html.unescape(re.sub(r'<[^>]+>', '', text))
             title = r.get("title", "")
@@ -465,7 +478,9 @@ async def wikidata_search(q: str = Query(..., min_length=1), limit: int = 20, la
                 "match": None,
                 "display": clean_html(r.get("titlesnippet", title)),
             })
-        return results
+        next_offset = payload.get("continue", {}).get("sroffset")
+        totalhits = payload.get("query", {}).get("searchinfo", {}).get("totalhits")
+        return {"results": results, "continue": next_offset, "totalhits": totalhits}
 
 
 @router.get("/api/entity-label")

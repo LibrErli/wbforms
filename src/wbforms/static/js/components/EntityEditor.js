@@ -56,6 +56,9 @@ export default {
     const wdSearchError = ref("");
     const wdSearchActive = ref(false);
     const wdSearchQuery = ref("");
+    const wdContinue = ref(null);
+    const wdTotalHits = ref(0);
+    const wdLoadingMore = ref(false);
 
     function parseFormUrl() {
       const parts = window.location.pathname.split("/").filter(Boolean);
@@ -249,10 +252,12 @@ export default {
       wdSearchError.value = "";
       wdResults.value = [];
       try {
-        const results = await apiFetch(
+        const data = await apiFetch(
           `/api/wikidata-search?q=${encodeURIComponent(query)}&limit=20&language=${locale.value}`,
         );
-        wdResults.value = results || [];
+        wdResults.value = data.results || [];
+        wdContinue.value = data.continue ?? null;
+        wdTotalHits.value = data.totalhits ?? 0;
       } catch (e) {
         wdSearchError.value = e.message || t("search_failed");
         wdResults.value = [];
@@ -266,6 +271,26 @@ export default {
       wdResults.value = [];
       wdSearchError.value = "";
       wdSearchQuery.value = "";
+      wdContinue.value = null;
+      wdTotalHits.value = 0;
+    }
+
+    async function loadMoreWd() {
+      if (wdContinue.value == null || wdLoadingMore.value) return;
+      wdLoadingMore.value = true;
+      wdSearchError.value = "";
+      try {
+        const data = await apiFetch(
+          `/api/wikidata-search?q=${encodeURIComponent(wdSearchQuery.value)}&limit=20&language=${locale.value}&sroffset=${wdContinue.value}`,
+        );
+        wdResults.value = wdResults.value.concat(data.results || []);
+        wdContinue.value = data.continue ?? null;
+        wdTotalHits.value = data.totalhits ?? wdTotalHits.value;
+      } catch (e) {
+        wdSearchError.value = e.message || t("search_failed");
+      } finally {
+        wdLoadingMore.value = false;
+      }
     }
 
     function startNew() {
@@ -360,11 +385,15 @@ export default {
       openExternalSearch,
       searchExternal,
       closeWdSearch,
+      loadMoreWd,
       wdResults,
       wdSearchLoading,
       wdSearchError,
       wdSearchActive,
       wdSearchQuery,
+      wdContinue,
+      wdTotalHits,
+      wdLoadingMore,
       getEntityLabel,
       };
   },
@@ -454,6 +483,12 @@ export default {
                 <span v-if="r.description" class="wd-result-desc">{{ r.description }}</span>
               </li>
             </ul>
+            <div v-if="wdResults.length" class="wd-search-footer">
+              <span class="wd-search-count">{{ t('wikidata_search_count', { shown: wdResults.length, total: wdTotalHits }) }}</span>
+              <button v-if="wdContinue !== null" class="secondary outline" :disabled="wdLoadingMore" @click="loadMoreWd">
+                {{ wdLoadingMore ? t('wikidata_search_loading') : t('wikidata_search_load_more') }}
+              </button>
+            </div>
           </div>
 
           <template v-if="selectedEntity && (isNew || loadedData)">
