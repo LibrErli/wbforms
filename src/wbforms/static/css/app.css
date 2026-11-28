@@ -626,3 +626,61 @@ dialog article { max-width: 760px; }
 .rail .rail-field .search-wrap {
   width: 100%;
 }
+
+/* ----- Wikidata external search results ------------------------------------ */
+
+.wd-search-results {
+  margin-bottom: 1rem;
+}
+.wd-search-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.wd-search-header h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.wd-search-status {
+  color: var(--muted-color);
+  margin: 0.5rem 0 0;
+}
+.wd-search-status.error {
+  color: var(--del-color);
+}
+.wd-result-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+.wd-result-item {
+  padding: 0.45rem 0.25rem;
+  border-bottom: 1px solid var(--muted-border-color);
+}
+.wd-result-item:last-child {
+  border-bottom: none;
+}
+.wd-result-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  text-decoration: none;
+}
+.wd-result-link:hover {
+  text-decoration: underline;
+}
+.wd-result-label {
+  font-weight: 500;
+}
+.wd-result-id {
+  font-size: 0.8em;
+  color: var(--muted-color);
+}
+.wd-result-desc {
+  display: block;
+  font-size: 0.85em;
+  color: var(--muted-color);
+  margin-top: 0.1rem;
+}
+

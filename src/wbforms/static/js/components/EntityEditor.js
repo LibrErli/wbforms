@@ -50,6 +50,13 @@ export default {
     const pendingStatements = reactive({});
     const clearSignal = ref(0);
 
+    // Wikidata external search state
+    const wdResults = ref([]);
+    const wdSearchLoading = ref(false);
+    const wdSearchError = ref("");
+    const wdSearchActive = ref(false);
+    const wdSearchQuery = ref("");
+
     function parseFormUrl() {
       const parts = window.location.pathname.split("/").filter(Boolean);
       if (parts[0] !== "form") return null;
@@ -231,6 +238,36 @@ export default {
       window.open(urls[source], "_blank");
     }
 
+    async function searchExternal() {
+      // Priorität: searchText (aus dem search-wrap) > qidLabel > qidInput
+      const query = searchText.value.trim() || qidLabel.value.trim() || qidInput.value.trim();
+      if (!query) return;
+
+      wdSearchQuery.value = query;
+      wdSearchActive.value = true;
+      wdSearchLoading.value = true;
+      wdSearchError.value = "";
+      wdResults.value = [];
+      try {
+        const results = await apiFetch(
+          `/api/wikidata-search?q=${encodeURIComponent(query)}&limit=20&language=${locale.value}`,
+        );
+        wdResults.value = results || [];
+      } catch (e) {
+        wdSearchError.value = e.message || t("search_failed");
+        wdResults.value = [];
+      } finally {
+        wdSearchLoading.value = false;
+      }
+    }
+
+    function closeWdSearch() {
+      wdSearchActive.value = false;
+      wdResults.value = [];
+      wdSearchError.value = "";
+      wdSearchQuery.value = "";
+    }
+
     function startNew() {
       qidInput.value = "";
       isNew.value = true;
@@ -321,6 +358,13 @@ export default {
       setLocale,
       LANGUAGES,
       openExternalSearch,
+      searchExternal,
+      closeWdSearch,
+      wdResults,
+      wdSearchLoading,
+      wdSearchError,
+      wdSearchActive,
+      wdSearchQuery,
       getEntityLabel,
       };
   },
@@ -374,6 +418,10 @@ export default {
             {{ t('entity_new_button') }}
           </button>
 
+          <button class="secondary outline" :disabled="!selectedEntity || (!searchText.trim() && !qidLabel.trim() && !qidInput.trim())" @click="searchExternal">
+            {{ t('entity_search_external') }}
+          </button>
+
           <div class="rail-field" id="external-search-btns">
            <label>{{ t('entity_external_search') }}</label>
             <button class="secondary outline" :title="'Suche in GND-Explorer'" @click="openExternalSearch('gnd')" :disabled="!qidLabel.trim() && !qidInput.trim() && !searchText.trim()"><span>GND</span></button>
@@ -386,6 +434,27 @@ export default {
         <section class="main-pane">
           <div v-if="loadError" class="error-banner">{{ loadError }}</div>
           <div v-if="success" class="success-banner">{{ success }}</div>
+
+          <div v-if="wdSearchActive" class="card wd-search-results">
+            <div class="wd-search-header">
+              <h3>{{ t('wikidata_search_results_heading', { query: wdSearchQuery }) }}</h3>
+              <button class="icon-btn" @click="closeWdSearch" :title="t('search_cancel')">
+                <icon name="x" />
+              </button>
+            </div>
+            <p v-if="wdSearchLoading" class="wd-search-status">{{ t('wikidata_search_loading') }}</p>
+            <p v-else-if="wdSearchError" class="wd-search-status error">{{ wdSearchError }}</p>
+            <p v-else-if="!wdResults.length" class="wd-search-status">{{ t('wikidata_search_no_results') }}</p>
+            <ul v-else class="wd-result-list">
+              <li v-for="r in wdResults" :key="r.id" class="wd-result-item">
+                <a :href="'https://www.wikidata.org/wiki/' + r.id" target="_blank" rel="noopener noreferrer" class="wd-result-link">
+                  <span class="wd-result-label">{{ r.label }}</span>
+                  <span class="wd-result-id">({{ r.id }})</span>
+                </a>
+                <span v-if="r.description" class="wd-result-desc">{{ r.description }}</span>
+              </li>
+            </ul>
+          </div>
 
           <template v-if="selectedEntity && (isNew || loadedData)">
             <h3>{{ isNew ? t('entity_new_heading', { name: getEntityLabel(selectedEntity) }) : t('entity_loaded_heading', { name: getEntityLabel(selectedEntity), qid: loadedQid }) }}</h3>

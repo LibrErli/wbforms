@@ -426,6 +426,48 @@ async def entity_search(q: str = Query(..., min_length=1), limit: int = 10, lang
         return results
 
 
+@router.get("/api/wikidata-search")
+async def wikidata_search(q: str = Query(..., min_length=1), limit: int = 20, language: str = "de") -> list[dict]:
+    """Proxy to Wikidata's search API (action=query, list=search) to avoid CORS issues.
+
+    Uses list=search instead of wbsearchentities because wbsearchentities only matches
+    labels/aliases verbatim — list=search finds e.g. 'Grimm' inside 'Friedrich Melchior Grimm'.
+    On www.wikidata.org items live in namespace 0 (120 is Property), unlike wikibase.cloud
+    instances where items are in namespace 120.
+    """
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(
+            "https://www.wikidata.org/w/api.php",
+            params={
+                "action": "query",
+                "format": "json",
+                "uselang": language,
+                "list": "search",
+                "formatversion": 2,
+                "srsearch": q,
+                "srnamespace": "0",
+                "srlimit": limit,
+                "srprop": "size|wordcount|timestamp|snippet|titlesnippet|extensiondata|redirecttitle|sectiontitle",
+            },
+            headers={"User-Agent": get_default_user_agent()},
+            timeout=10.0,
+        )
+        resp.raise_for_status()
+        results = []
+        for r in resp.json().get("query", {}).get("search", []):
+            def clean_html(text):
+                return html.unescape(re.sub(r'<[^>]+>', '', text))
+            title = r.get("title", "")
+            results.append({
+                "id": title,
+                "label": clean_html(r.get("titlesnippet", title)),
+                "description": clean_html(r.get("snippet", "")),
+                "match": None,
+                "display": clean_html(r.get("titlesnippet", title)),
+            })
+        return results
+
+
 @router.get("/api/entity-label")
 async def entity_label(qid: str = Query(...), language: str = "de") -> dict:
     """Resolve a single QID to its label and description via wbgetentities."""
