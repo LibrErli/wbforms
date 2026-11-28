@@ -1,4 +1,4 @@
-import { apiFetch } from "../api.js";
+import { apiFetch, apiPost } from "../api.js";
 import { LANGUAGES, useI18n } from "../i18n.js";
 import CommitDialog from "./CommitDialog.js";
 import FieldInput from "./FieldInput.js";
@@ -59,6 +59,8 @@ export default {
     const wdContinue = ref(null);
     const wdTotalHits = ref(0);
     const wdLoadingMore = ref(false);
+    const wdImportingId = ref(null);
+    const wdImportError = ref("");
 
     function parseFormUrl() {
       const parts = window.location.pathname.split("/").filter(Boolean);
@@ -250,6 +252,7 @@ export default {
       wdSearchActive.value = true;
       wdSearchLoading.value = true;
       wdSearchError.value = "";
+      wdImportError.value = "";
       wdResults.value = [];
       try {
         const data = await apiFetch(
@@ -270,6 +273,7 @@ export default {
       wdSearchActive.value = false;
       wdResults.value = [];
       wdSearchError.value = "";
+      wdImportError.value = "";
       wdSearchQuery.value = "";
       wdContinue.value = null;
       wdTotalHits.value = 0;
@@ -290,6 +294,35 @@ export default {
         wdSearchError.value = e.message || t("search_failed");
       } finally {
         wdLoadingMore.value = false;
+      }
+    }
+
+    async function importWd(result) {
+      if (wdImportingId.value) return;
+      wdImportingId.value = result.id;
+      wdImportError.value = "";
+      try {
+        const res = await apiPost(`/wd/import/${encodeURIComponent(result.id)}`);
+        if (!res || res.error) {
+          throw new Error(res?.message || t("wd_import_failed"));
+        }
+        closeWdSearch();
+        qidInput.value = res.target_id;
+        await load();
+        let msg = res.status === "existing"
+          ? t("wd_import_existing", { wikidata: res.wikidata_id, qid: res.target_id })
+          : t("wd_import_success", { wikidata: res.wikidata_id, qid: res.target_id });
+        const missingProps = res.missing_properties?.length ?? 0;
+        const missingItems = res.missing_items?.length ?? 0;
+        if (missingProps + missingItems > 0) {
+          msg += " - " + t("wd_import_missing", { props: missingProps, items: missingItems });
+        }
+        success.value = msg;
+        setTimeout(() => { success.value = ""; }, 10000);
+      } catch (e) {
+        wdImportError.value = e.message || t("wd_import_failed");
+      } finally {
+        wdImportingId.value = null;
       }
     }
 
@@ -394,6 +427,9 @@ export default {
       wdContinue,
       wdTotalHits,
       wdLoadingMore,
+      wdImportingId,
+      wdImportError,
+      importWd,
       getEntityLabel,
       };
   },
@@ -473,6 +509,7 @@ export default {
             </div>
             <p v-if="wdSearchLoading" class="wd-search-status">{{ t('wikidata_search_loading') }}</p>
             <p v-else-if="wdSearchError" class="wd-search-status error">{{ wdSearchError }}</p>
+            <p v-if="wdImportError" class="wd-search-status error">{{ wdImportError }}</p>
             <p v-else-if="!wdResults.length" class="wd-search-status">{{ t('wikidata_search_no_results') }}</p>
             <ul v-else class="wd-result-list">
               <li v-for="r in wdResults" :key="r.id" class="wd-result-item">
@@ -481,6 +518,11 @@ export default {
                   <span class="wd-result-id">({{ r.id }})</span>
                 </a>
                 <span v-if="r.description" class="wd-result-desc">{{ r.description }}</span>
+                <button class="secondary outline wd-import-btn"
+                        :disabled="wdImportingId !== null"
+                        @click="importWd(r)">
+                  {{ wdImportingId === r.id ? t("wd_import_running") : t("wd_import_button") }}
+                </button>
               </li>
             </ul>
             <div v-if="wdResults.length" class="wd-search-footer">

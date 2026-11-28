@@ -46,6 +46,11 @@ class Settings(BaseSettings):
 
     schema_path: Path = Path(__file__).parent / "schema" / "ceur_graph.yaml"
 
+    # Migration profile for the Wikidata import endpoint (api/wd_migrate.py).
+    # Defaults to the bundled resources/migration_profiles/wd_to_factgrid.yaml;
+    # the profile's target instance is overridden with the wikibase_* URLs above.
+    wikidata_migration_profile: Path | None = None
+
     oauth_version: Literal["1.0a", "2.0"] = "2.0"
     oauth_client_id: str | None = None
     oauth_client_secret: SecretStr | None = None

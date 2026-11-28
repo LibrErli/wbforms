@@ -10,6 +10,12 @@ source:
   item_prefix: http://www.wikidata.org/entity/
   user:
   password:
+  # Read-only access to Wikidata: maxlag=0 keeps wikibaseintegrator from
+  # sending the maxlag parameter with wbgetentities, so a lagged replica can
+  # not trigger the maxlag retry loop (sleeps of up to 60s per attempt) on
+  # what is a pure read. The target keeps the default maxlag for its writes.
+  mediawiki_api_config:
+    maxlag: 0
 target:
   name: CEUR-dev
   sparql_url: https://ceur-dev.wikibase.cloud/query/sparql
