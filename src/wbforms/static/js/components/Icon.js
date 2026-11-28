@@ -18,6 +18,8 @@ const PATHS = {
   undo: "M3 7v6h6 M21 17a9 9 0 0 0-15-6.7L3 13",
   calendar:
     "M8 2v4 M16 2v4 M3 10h18 M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+  external:
+    "M15 3h6v6 M10 14 21 3 M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
 };
 
 export default {

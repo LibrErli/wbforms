@@ -112,6 +112,7 @@ const messages = {
     search_cancel: "Cancel",
     search_clear: "Clear",
     search_failed: "Search failed",
+    search_open_item: "Open item on Wikidata (new tab)",
     footer_impressum: "Imprint",
   },
   de: {
@@ -210,6 +211,7 @@ const messages = {
     search_cancel: "Abbrechen",
     search_clear: "Löschen",
     search_failed: "Suche fehlgeschlagen",
+    search_open_item: "Item auf Wikidata öffnen (neuer Tab)",
     footer_impressum: "Impressum",
   },
 };

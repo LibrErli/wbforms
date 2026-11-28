@@ -11,12 +11,17 @@ export default {
   },
   emits: ["update:modelValue", "update:label", "update:searchText"],
   setup(props, { emit }) {
-    const { ref, watch, nextTick } = Vue;
+    const { ref, computed, watch, nextTick } = Vue;
     const { t } = useI18n();
 
     // --- Selected state ---
     const selectedQid = ref("");
     const selectedLabel = ref(props.label || "");
+
+    // Link to the item on Wikidata (not the local Wikibase/FactGrid instance)
+    const itemUrl = computed(
+      () => `https://database.factgrid.de/entity/${selectedQid.value}`,
+    );
 
     // --- Search state ---
     const isSearching = ref(true);
@@ -199,6 +204,7 @@ export default {
     return {
       selectedQid,
       selectedLabel,
+      itemUrl,
       isSearching,
       searchText,
       suggestions,
@@ -218,8 +224,17 @@ export default {
     <div class="search-wrap">
       <!-- Selected mode: chip -->
       <div v-if="!isSearching && selectedQid" class="item-chip">
-        <span class="item-chip-label">{{ selectedLabel || selectedQid }}</span>
-        <span class="item-chip-id">({{ selectedQid }})</span>
+        <a
+          class="item-chip-link"
+          :href="itemUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          :title="t('search_open_item')"
+        >
+          <span class="item-chip-label">{{ selectedLabel || selectedQid }}</span>
+          <span class="item-chip-id">({{ selectedQid }})</span>
+          <icon name="external" :size="13" />
+        </a>
         <div class="item-chip-actions">
           <button class="icon-btn" type="button" @click="enterSearch" :title="t('search_change')">
             <icon name="pencil" />
