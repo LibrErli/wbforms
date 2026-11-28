@@ -1,0 +1,79 @@
+name: FactGrid Migrator
+description: |
+  Wikidata to FactGrid Mapping configuration.
+  The target instance URLs are injected from the wbforms settings at runtime
+  (see api/wd_migrate.py); $target_item_prefix and $target_property_prefix in
+  the mapping queries are replaced with the configured item/property prefixes,
+  so this profile works for any configured target (FactGrid, ceur-dev, ...).
+source:
+  name: Wikidata
+  sparql_url: https://query.wikidata.org/sparql
+  mediawiki_api_url: https://www.wikidata.org/w/api.php
+  mediawiki_rest_url: https://www.wikidata.org/w/rest.php
+  website: https://wikidata.org/
+  item_prefix: http://www.wikidata.org/entity/
+  user:
+  password:
+  # Read-only access to Wikidata: maxlag=0 keeps wikibaseintegrator from
+  # sending the maxlag parameter with wbgetentities, so a lagged replica can
+  # not trigger the maxlag retry loop (sleeps of up to 60s per attempt) on
+  # what is a pure read. The target keeps the default maxlag for its writes.
+  mediawiki_api_config:
+    maxlag: 0
+target:
+  name: FactGrid
+  # FactGrid serves its SPARQL endpoint directly at /sparql (not /query/sparql
+  # like wikibase.cloud instances); the value from the app settings is injected
+  # at runtime anyway (see api/wd_migrate.py).
+  sparql_url: https://database.factgrid.de/sparql
+  mediawiki_api_url: https://database.factgrid.de/w/api.php
+  mediawiki_rest_url: https://database.factgrid.de/w/rest.php
+  website: https://database.factgrid.de
+  quickstatement_url: https://database.factgrid.de/tools/quickstatements/
+  item_prefix: https://database.factgrid.de/entity/
+  user:
+  password:
+mapping:
+  location_of_mapping: target
+  # Item mapping: a FactGrid item is the counterpart of a Wikidata item if it
+  # carries a sitelink to the Wikidata page (schema:about via wikidatawiki).
+  item_mapping_query: |
+    PREFIX schema: <http://schema.org/>
+    SELECT ?source_entity ?target_entity
+    WHERE{
+
+      VALUES ?source_entity {
+        $source_entities
+      }
+      BIND(IRI(CONCAT("https://www.wikidata.org/wiki/", STR( ?source_entity))) as ?wd_qid)
+      ?wd_qid schema:isPartOf <https://www.wikidata.org/>.
+      ?wd_qid schema:about ?factgrid_item.
+      BIND(STRAFTER(STR(?factgrid_item), "$target_item_prefix") AS ?target_entity)
+    }
+  # Property mapping: FactGrid property items reference their Wikidata
+  # counterpart via P343.
+  property_mapping_query: |
+    PREFIX wdt: <$target_property_prefix>
+    SELECT ?source_entity ?target_entity
+    WHERE{
+
+      VALUES ?source_entity {
+        $source_entities
+      }
+      ?factgrid_item wdt:P343 ?source_entity.
+      BIND(STRAFTER(STR(?factgrid_item), "$target_item_prefix") AS ?target_entity)
+    }
+  languages: ["de", "en"]
+  sitelinks: ["wikidatawiki", "dewiki", "enwiki"]
+  ignore_unknown_values: True
+  ignore_no_values: True
+back_reference:
+  item:
+    type: Sitelink
+    id: wikidatawiki
+  property:
+    type: Property
+    id: P343
+type_casts:
+  enabled: True
+  fallback_language: "en"
