@@ -220,6 +220,9 @@ export default {
 
     async function load() {
       if (!selectedEntity.value || !qidInput.value.trim()) return;
+      // Laden schliesst beide Suchergebnis-Listen (FactGrid + Wikidata)
+      closeFgSearch();
+      closeWdSearch();
       loadLoading.value = true;
       loadError.value = "";
       try {
@@ -252,6 +255,11 @@ export default {
         wiki: `https://de.wikipedia.org/w/index.php?search=${encodeURIComponent(query)}`,
       };
       window.open(urls[source], "_blank");
+    }
+
+    async function runSearches() {
+      // Beide Suchen (FactGrid + Wikidata) parallel asynchron ausloesen
+      await Promise.all([searchExternal(), searchLocal()]);
     }
 
     async function searchExternal() {
@@ -365,7 +373,6 @@ export default {
       fgLoadingId.value = result.id;
       try {
         qidInput.value = result.id;
-        closeFgSearch();
         await load();
       } finally {
         fgLoadingId.value = null;
@@ -491,6 +498,7 @@ export default {
       setLocale,
       LANGUAGES,
       openExternalSearch,
+      runSearches,
       searchExternal,
       searchLocal,
       closeFgSearch,
@@ -565,16 +573,13 @@ export default {
             <button @click="load" :aria-busy="loadLoading" :disabled="!selectedEntity || !isValidQid" style="margin-top: 0.4rem;">
               {{ t('entity_load_button') }}
             </button>
-            <button class="secondary outline" style="margin-top: 0.4rem;" @click="searchLocal" :disabled="!selectedEntity || (!searchText.trim() && !qidLabel.trim() && !qidInput.trim())">
-              {{ t('entity_search_local') }}
-            </button>
           </div>
 
           <button class="secondary outline" :disabled="!selectedEntity" @click="startNew">
             {{ t('entity_new_button') }}
           </button>
 
-          <button class="secondary outline" :disabled="!selectedEntity || (!searchText.trim() && !qidLabel.trim() && !qidInput.trim())" @click="searchExternal">
+          <button class="secondary outline" :disabled="!selectedEntity || (!searchText.trim() && !qidLabel.trim() && !qidInput.trim())" @click="runSearches">
             {{ t('entity_search_external') }}
           </button>
 
