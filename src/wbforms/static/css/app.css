@@ -627,36 +627,36 @@ dialog article { max-width: 760px; }
   width: 100%;
 }
 
-/* ----- Wikidata external search results ------------------------------------ */
+/* ----- External search results (Wikidata + FactGrid) ----------------------- */
 
-.wd-search-results {
+.wd-search-results, .fg-search-results {
   margin-bottom: 1rem;
   max-height: 40vh;
   overflow-y: scroll;
 }
-.wd-search-header {
+.wd-search-header, .fg-search-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
 }
-.wd-search-header h3 {
+.wd-search-header h3, .fg-search-header h3 {
   margin: 0;
   font-size: 1.05rem;
 }
-.wd-search-status {
+.wd-search-status, .fg-search-status {
   color: var(--muted-color);
   margin: 0.5rem 0 0;
 }
-.wd-search-status.error {
+.wd-search-status.error, .fg-search-status.error {
   color: var(--del-color);
 }
-.wd-result-list {
+.wd-result-list, .fg-result-list {
   list-style: none;
   margin: 0.5rem 0 0;
   padding: 0;
 }
-.wd-result-item {
+.wd-result-item, .fg-result-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
@@ -667,10 +667,10 @@ dialog article { max-width: 760px; }
   padding: 0.45rem 0.25rem;
   border-bottom: 1px solid var(--muted-border-color);
 }
-.wd-result-item:last-child {
+.wd-result-item:last-child, .fg-result-item:last-child {
   border-bottom: none;
 }
-.wd-result-link {
+.wd-result-link, .fg-result-link {
   grid-area: link;
   min-width: 0;
   display: inline-flex;
@@ -678,24 +678,24 @@ dialog article { max-width: 760px; }
   gap: 0.4rem;
   text-decoration: none;
 }
-.wd-result-link:hover {
+.wd-result-link:hover, .fg-result-link:hover {
   text-decoration: underline;
 }
-.wd-result-label {
+.wd-result-label, .fg-result-label {
   font-weight: 500;
 }
-.wd-result-id {
+.wd-result-id, .fg-result-id {
   font-size: 0.8em;
   color: var(--muted-color);
 }
-.wd-result-desc {
+.wd-result-desc, .fg-result-desc {
   grid-area: desc;
   display: block;
   font-size: 0.85em;
   color: var(--muted-color);
   margin-top: 0.1rem;
 }
-.wd-import-btn {
+.wd-import-btn, .fg-load-btn {
   grid-area: button;
   justify-self: end;
   margin-top: 0;
@@ -703,7 +703,7 @@ dialog article { max-width: 760px; }
   font-size: 0.85em;
   white-space: nowrap;
 }
-.wd-search-footer {
+.wd-search-footer, .fg-search-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -712,7 +712,7 @@ dialog article { max-width: 760px; }
   padding-top: 0.5rem;
   border-top: 1px solid var(--muted-border-color);
 }
-.wd-search-count {
+.wd-search-count, .fg-search-count {
   font-size: 0.82em;
   color: var(--muted-color);
 }

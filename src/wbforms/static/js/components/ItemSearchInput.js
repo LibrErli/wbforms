@@ -147,10 +147,10 @@ export default {
       }
       debounceTimer = setTimeout(async () => {
         try {
-          suggestions.value =
-            (await apiFetch(
-              `/api/entity-search?q=${encodeURIComponent(q)}&limit=80`,
-            )) || [];
+          const data = await apiFetch(
+            `/api/entity-search?q=${encodeURIComponent(q)}&limit=80`,
+          );
+          suggestions.value = data?.results || [];
           searchError.value = "";
         } catch (e) {
           suggestions.value = [];

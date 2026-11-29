@@ -62,6 +62,17 @@ export default {
     const wdImportingId = ref(null);
     const wdImportError = ref("");
 
+    // FactGrid (local Wikibase) search state
+    const fgResults = ref([]);
+    const fgSearchLoading = ref(false);
+    const fgSearchError = ref("");
+    const fgSearchActive = ref(false);
+    const fgSearchQuery = ref("");
+    const fgContinue = ref(null);
+    const fgTotalHits = ref(0);
+    const fgLoadingMore = ref(false);
+    const fgLoadingId = ref(null);
+
     function parseFormUrl() {
       const parts = window.location.pathname.split("/").filter(Boolean);
       if (parts[0] !== "form") return null;
@@ -297,6 +308,70 @@ export default {
       }
     }
 
+    async function searchLocal() {
+      // Priorität: searchText (aus dem search-wrap) > qidLabel > qidInput
+      const query = searchText.value.trim() || qidLabel.value.trim() || qidInput.value.trim();
+      if (!query) return;
+
+      fgSearchQuery.value = query;
+      fgSearchActive.value = true;
+      fgSearchLoading.value = true;
+      fgSearchError.value = "";
+      fgResults.value = [];
+      try {
+        const data = await apiFetch(
+          `/api/entity-search?q=${encodeURIComponent(query)}&limit=20&language=${locale.value}`,
+        );
+        fgResults.value = data.results || [];
+        fgContinue.value = data.continue ?? null;
+        fgTotalHits.value = data.totalhits ?? 0;
+      } catch (e) {
+        fgSearchError.value = e.message || t("search_failed");
+        fgResults.value = [];
+      } finally {
+        fgSearchLoading.value = false;
+      }
+    }
+
+    function closeFgSearch() {
+      fgSearchActive.value = false;
+      fgResults.value = [];
+      fgSearchError.value = "";
+      fgSearchQuery.value = "";
+      fgContinue.value = null;
+      fgTotalHits.value = 0;
+    }
+
+    async function loadMoreFg() {
+      if (fgContinue.value == null || fgLoadingMore.value) return;
+      fgLoadingMore.value = true;
+      fgSearchError.value = "";
+      try {
+        const data = await apiFetch(
+          `/api/entity-search?q=${encodeURIComponent(fgSearchQuery.value)}&limit=20&language=${locale.value}&sroffset=${fgContinue.value}`,
+        );
+        fgResults.value = fgResults.value.concat(data.results || []);
+        fgContinue.value = data.continue ?? null;
+        fgTotalHits.value = data.totalhits ?? fgTotalHits.value;
+      } catch (e) {
+        fgSearchError.value = e.message || t("search_failed");
+      } finally {
+        fgLoadingMore.value = false;
+      }
+    }
+
+    async function loadFg(result) {
+      if (fgLoadingId.value || loadLoading.value) return;
+      fgLoadingId.value = result.id;
+      try {
+        qidInput.value = result.id;
+        closeFgSearch();
+        await load();
+      } finally {
+        fgLoadingId.value = null;
+      }
+    }
+
     async function importWd(result) {
       if (wdImportingId.value) return;
       wdImportingId.value = result.id;
@@ -417,6 +492,19 @@ export default {
       LANGUAGES,
       openExternalSearch,
       searchExternal,
+      searchLocal,
+      closeFgSearch,
+      loadMoreFg,
+      loadFg,
+      fgResults,
+      fgSearchLoading,
+      fgSearchError,
+      fgSearchActive,
+      fgSearchQuery,
+      fgContinue,
+      fgTotalHits,
+      fgLoadingMore,
+      fgLoadingId,
       closeWdSearch,
       loadMoreWd,
       wdResults,
@@ -477,6 +565,9 @@ export default {
             <button @click="load" :aria-busy="loadLoading" :disabled="!selectedEntity || !isValidQid" style="margin-top: 0.4rem;">
               {{ t('entity_load_button') }}
             </button>
+            <button class="secondary outline" style="margin-top: 0.4rem;" @click="searchLocal" :disabled="!selectedEntity || (!searchText.trim() && !qidLabel.trim() && !qidInput.trim())">
+              {{ t('entity_search_local') }}
+            </button>
           </div>
 
           <button class="secondary outline" :disabled="!selectedEntity" @click="startNew">
@@ -499,6 +590,38 @@ export default {
         <section class="main-pane">
           <div v-if="loadError" class="error-banner">{{ loadError }}</div>
           <div v-if="success" class="success-banner">{{ success }}</div>
+
+          <div v-if="fgSearchActive" class="card fg-search-results">
+            <div class="fg-search-header">
+              <h3>{{ t('factgrid_search_results_heading', { query: fgSearchQuery }) }}</h3>
+              <button class="icon-btn" @click="closeFgSearch" :title="t('search_cancel')">
+                <icon name="x" />
+              </button>
+            </div>
+            <p v-if="fgSearchLoading" class="fg-search-status">{{ t('factgrid_search_loading') }}</p>
+            <p v-else-if="fgSearchError" class="fg-search-status error">{{ fgSearchError }}</p>
+            <p v-else-if="!fgResults.length" class="fg-search-status">{{ t('factgrid_search_no_results') }}</p>
+            <ul v-else class="fg-result-list">
+              <li v-for="r in fgResults" :key="r.id" class="fg-result-item">
+                <a :href="'https://database.factgrid.de/entity/' + r.id" target="_blank" rel="noopener noreferrer" class="fg-result-link">
+                  <span class="fg-result-label">{{ r.label }}</span>
+                  <span class="fg-result-id">({{ r.id }})</span>
+                </a>
+                <span v-if="r.description" class="fg-result-desc">{{ r.description }}</span>
+                <button class="secondary outline fg-load-btn"
+                        :disabled="fgLoadingId !== null || loadLoading"
+                        @click="loadFg(r)">
+                  {{ fgLoadingId === r.id ? t("factgrid_loading_item") : t("entity_load_button") }}
+                </button>
+              </li>
+            </ul>
+            <div v-if="fgResults.length" class="fg-search-footer">
+              <span class="fg-search-count">{{ t('factgrid_search_count', { shown: fgResults.length, total: fgTotalHits }) }}</span>
+              <button v-if="fgContinue !== null" class="secondary outline" :disabled="fgLoadingMore" @click="loadMoreFg">
+                {{ fgLoadingMore ? t('factgrid_search_loading') : t('factgrid_search_load_more') }}
+              </button>
+            </div>
+          </div>
 
           <div v-if="wdSearchActive" class="card wd-search-results">
             <div class="wd-search-header">
