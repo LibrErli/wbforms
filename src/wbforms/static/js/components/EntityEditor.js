@@ -661,7 +661,7 @@ export default {
             </div>
           </div>
 
-          <template v-if="selectedEntity && (isNew || loadedData)">
+          <template v-if="selectedEntity && (isNew || loadedData) && !fgSearchActive && !wdSearchActive">
             <h3>{{ isNew ? t('entity_new_heading', { name: getEntityLabel(selectedEntity) }) : t('entity_loaded_heading', { name: getEntityLabel(selectedEntity), qid: loadedQid }) }}</h3>
 
             <div v-if="simpleFields.length" class="card">
