@@ -13,6 +13,7 @@ from wikibaseintegrator.models.references import Reference as WBIReference
 from wikibaseintegrator.wbi_enums import ActionIfExists, WikibaseSnakType
 
 from wbforms.datamodel.item import (
+    SITELINK_WB_ID,
     WIKIBASE_ID,
     WIKIBASE_TYPE,
     Coordinate,
@@ -135,6 +136,11 @@ def create_item_from_model(model: BaseModel, wbi: WikibaseIntegrator) -> ItemEnt
             item.labels.set(default_language, field_value)
         elif field_prop_id == "schema:description":
             item.descriptions.set(default_language, field_value)
+        elif field_prop_id == SITELINK_WB_ID:
+            # Sitelinks are never sent inside the wbeditentity payload (the remote page
+            # check on FactGrid is blocked by the WMF); the delta is applied post-write
+            # via wbsetsitelink/wbremoveritelinks — see get_sitelink_changes_from_model.
+            continue
         else:
             sources_field_name = f"{field_name}_sources"
             sources_value = (
@@ -213,6 +219,9 @@ def update_item_from_model(model: BaseModel, item: ItemEntity):
                     field_value,
                     action_if_exists=ActionIfExists.REPLACE_ALL,
                 )
+        elif field_prop_id == SITELINK_WB_ID:
+            # Handled post-write via the action API — see get_sitelink_changes_from_model.
+            continue
         else:
             is_list = _is_list_annotation(field_metadata.annotation)
             if field_value is None:
@@ -415,6 +424,13 @@ def get_model_from_item(item: ItemEntity, model: type[BaseModel]) -> BaseModel:
             description = item.descriptions.get(default_language) or item.descriptions.get("en")
             if description is not None:
                 field_value = description.value
+        elif field_prop_id == SITELINK_WB_ID:
+            if item.sitelinks:
+                field_value = [
+                    {"site": sl.site, "title": sl.title}
+                    for sl in item.sitelinks.sitelinks.values()
+                    if sl.site and sl.title
+                ]
         else:
             prop_nr = Wikibase.get_entity_id(field_prop_id)
             field_type = extra.get(WIKIBASE_TYPE)
@@ -447,6 +463,49 @@ def get_model_from_item(item: ItemEntity, model: type[BaseModel]) -> BaseModel:
         if field_value is not None:
             record[field_name] = field_value
     return model.model_validate(record)
+
+
+def _desired_sitelinks(field_value: Any) -> dict[str, str]:
+    """Normalize a sitelink slot value to a {site: title} dict; empty entries are skipped."""
+    values = field_value if isinstance(field_value, list) else ([field_value] if field_value else [])
+    desired: dict[str, str] = {}
+    for v in values:
+        if v is None:
+            continue
+        site = getattr(v, "site", None)
+        title = getattr(v, "title", None)
+        if site and title:
+            desired[str(site).lower()] = str(title)
+    return desired
+
+
+def get_sitelink_changes_from_model(model: BaseModel, item: ItemEntity) -> dict[str, dict[str, str]] | None:
+    """
+    Compute the sitelink delta between the model's sitelink slot(s) and the item's current
+    sitelinks. Returns ``{"set": {site: title}, "remove": {site: title}}`` or None when the
+    model carries no sitelink field in its fields_set (slot untouched → no change).
+
+    ``set`` holds added or changed sitelinks, ``remove`` the ones dropped from the form;
+    both are applied post-write via wbsetsitelink/wbremoveritelinks.
+    """
+    changes: dict[str, dict[str, str]] | None = None
+    for field_name, field_metadata in model.model_fields.items():
+        if field_name not in model.model_fields_set:
+            continue
+        extra = _get_schema_extra(field_metadata)
+        if extra.get(WIKIBASE_ID) != SITELINK_WB_ID:
+            continue
+        desired = _desired_sitelinks(getattr(model, field_name))
+        current: dict[str, str] = {}
+        if item.sitelinks:
+            for sl in item.sitelinks.sitelinks.values():
+                if sl.site and sl.title:
+                    current[str(sl.site).lower()] = sl.title
+        changes = {
+            "set": {s: t for s, t in desired.items() if current.get(s) != t},
+            "remove": {s: t for s, t in current.items() if s not in desired},
+        }
+    return changes
 
 
 def get_models_from_qualified_statement[T: StatementBase](item: ItemEntity, model: type[T]) -> list[T]:

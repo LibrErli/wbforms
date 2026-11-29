@@ -18,7 +18,18 @@ export async function apiFetch(path, options = {}) {
     const text = await resp.text();
     throw new Error(text || `HTTP ${resp.status}`);
   }
-  return resp.json();
+  const data = await resp.json();
+  // The item write endpoints report skipped sitelink changes (e.g. WMF-blocked
+  // page check on FactGrid) via this header; attach them to the payload.
+  const warnHeader = resp.headers.get("X-Sitelink-Warnings");
+  if (warnHeader && data && typeof data === "object" && !Array.isArray(data)) {
+    try {
+      data.__sitelink_warnings = JSON.parse(warnHeader);
+    } catch {
+      /* ignore malformed header */
+    }
+  }
+  return data;
 }
 
 export async function apiPost(path, body) {

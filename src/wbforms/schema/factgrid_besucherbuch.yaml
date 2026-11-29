@@ -18,6 +18,10 @@ types:
     uri: xsd:string
     base: str
     description: "QID (Q\\d+) or Wikibase somevalue sentinel"
+  sitelink:
+    uri: xsd:string
+    base: str
+    description: "Sitelink value object {site, title}; mapped to the entity's sitelinks, not to a claim"
 
 slots:
   # Term slot: controls requiredness of the description inherited from EntityBase.
@@ -249,6 +253,22 @@ slots:
     annotations:
       wikibase_id: "https://database.factgrid.de/prop/direct/P741"
       wikibase_type: external-id
+
+  # Sitelinks are not claims — the sentinel wikibase_id routes the slot to the
+  # entity's sitelinks (written via wbsetsitelink/wbremoveritelinks, not wbeditentity).
+  # allowed_sites: comma-separated site IDs offered in the form (default deWP + Wikidata).
+  sitelink:
+    range: sitelink
+    multivalued: true
+    local_names:
+      en:
+        local_name_value: "Sitelink"
+      de:
+        local_name_value: "Sitelink"
+    annotations:
+      wikibase_id: "schema:sitelink"
+      wikibase_type: sitelink
+      allowed_sites: "dewiki,wikidatawiki"
 
   station_id:
     range: item_statement_subject
@@ -519,6 +539,7 @@ classes:
       - gnd_id
       - wbis_id
       - adb
+      - sitelink
       - person_group_dresden
     slot_usage:
       stay_in_dresden:
@@ -561,6 +582,7 @@ classes:
       - gnd_id
       - wbis_id
       - adb
+      - sitelink
       - person_group_hoflößnitz_1694
     slot_usage:
       stay_in_hoflößnitz_1694:
@@ -603,6 +625,7 @@ classes:
       - gnd_id
       - wbis_id
       - adb
+      - sitelink
       - person_group_hoflößnitz_1710
     slot_usage:
       stay_in_hoflößnitz_1710:

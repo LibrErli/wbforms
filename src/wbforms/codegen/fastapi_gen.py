@@ -4,7 +4,7 @@ from inspect import Parameter, Signature
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Response
 from pydantic import Field
 from starlette import status
 
@@ -65,10 +65,12 @@ def _item_router(ep: dict, models: dict) -> APIRouter:
     )
 
     def _create(**kw):
-        return handle_item_creation(wikibase=kw["session"], model_obj=kw["body"], target_model=ReadModel)
+        return handle_item_creation(
+            wikibase=kw["session"], model_obj=kw["body"], target_model=ReadModel, response=kw.get("response")
+        )
 
     router.post("/", response_model=ReadModel, status_code=status.HTTP_201_CREATED)(
-        _make_handler([("body", Annotated[CreateModel, Body()]), ("session", _AUTH)], _create)
+        _make_handler([("body", Annotated[CreateModel, Body()]), ("session", _AUTH), ("response", Response)], _create)
     )
 
     def _get(**kw):
@@ -84,11 +86,12 @@ def _item_router(ep: dict, models: dict) -> APIRouter:
             item_id=kw[id_param],
             model_obj=kw["body"],
             target_model=ReadModel,
+            response=kw.get("response"),
         )
 
     router.put(f"/{{{id_param}}}", response_model=ReadModel, status_code=status.HTTP_200_OK)(
         _make_handler(
-            [(id_param, _QID), ("body", Annotated[UpdateModel, Body()]), ("session", _AUTH)],
+            [(id_param, _QID), ("body", Annotated[UpdateModel, Body()]), ("session", _AUTH), ("response", Response)],
             _update,
         )
     )

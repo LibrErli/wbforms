@@ -13,7 +13,13 @@ from pydantic import BaseModel
 
 from wbforms.codegen import get_models
 from wbforms.codegen.endpoints import derive_endpoints
-from wbforms.datamodel.item import WIKIBASE_ID, WIKIBASE_TYPE, StatementBase, WikibaseReferenceBase
+from wbforms.datamodel.item import (
+    SITELINK_WB_TYPE,
+    WIKIBASE_ID,
+    WIKIBASE_TYPE,
+    StatementBase,
+    WikibaseReferenceBase,
+)
 from wbforms.settings import get_settings
 from wbforms.wbgenerator import _is_list_annotation, _wikibase_reference_class, get_statement_field_type
 from wbforms.wikibase import get_default_user_agent
@@ -308,6 +314,13 @@ def _build_entity_schema(
             "wikibase_type": _wikibase_type(finfo),
             "required": finfo.is_required(),
         }
+        # Sitelink slots get their own editor (site select + title input); the
+        # allowed target wikis come from the slot's allowed_sites annotation.
+        if descriptor["wikibase_type"] == SITELINK_WB_TYPE:
+            descriptor["field_type"] = "sitelink"
+            raw_sites = extra.get("allowed_sites")
+            if raw_sites:
+                descriptor["allowed_sites"] = [s.strip() for s in str(raw_sites).split(",") if s.strip()]
         # Include default_value from json_schema_extra
         if "default_value" in extra:
             descriptor["default_value"] = extra["default_value"]

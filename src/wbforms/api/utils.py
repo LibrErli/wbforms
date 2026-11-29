@@ -1,6 +1,7 @@
+import json
 import logging
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from pydantic import BaseModel
 from starlette import status
 from wikibaseintegrator.entities import ItemEntity
@@ -22,6 +23,7 @@ from wbforms.wbgenerator import (
     get_item_statement_by_model,
     get_model_from_item,
     get_models_from_qualified_statement,
+    get_sitelink_changes_from_model,
     update_item_from_model,
     update_qualified_statement_from_model,
 )
@@ -69,11 +71,18 @@ def handle_item_deletion(
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)) from e
 
 
+def _report_sitelink_warnings(response: Response | None, warnings: list[str]) -> None:
+    """Surface skipped sitelink changes (e.g. WMF-blocked page check on FactGrid) to the client."""
+    if response is not None and warnings:
+        response.headers["X-Sitelink-Warnings"] = json.dumps(warnings)
+
+
 def handle_item_update(
     wikibase: Wikibase,
     item_id: str,
     model_obj: EntityBase,
     target_model: type[ItemBase],
+    response: Response | None = None,
 ):
     """
     Handle item update
@@ -81,31 +90,50 @@ def handle_item_update(
     :param item_id:
     :param model_obj:
     :param target_model:
+    :param response: optional FastAPI response, used to report skipped sitelink changes
     :return:
     """
     try:
         logger.info(f"Updating item {item_id} ({model_obj})")
         item: ItemEntity = wikibase.get_item(item_id)
+        # Delta against the item's current sitelinks, computed before the write mutates anything
+        sitelink_changes = get_sitelink_changes_from_model(model_obj, item)
         update_item_from_model(model=model_obj, item=item)
         updated_item = wikibase.write_item(item, summary=f"Updates {get_model_label(target_model)} statements")
+        if sitelink_changes:
+            warnings = wikibase.apply_sitelink_changes(item_id, sitelink_changes)
+            _report_sitelink_warnings(response, warnings)
+            # Re-read so the returned model reflects the sitelinks actually persisted
+            updated_item = wikibase.get_item(item_id)
         updated_paper = get_model_from_item(updated_item, target_model)
         return updated_paper
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)) from e
 
 
-def handle_item_creation(wikibase: Wikibase, model_obj: EntityBase, target_model: type[ItemBase]):
+def handle_item_creation(
+    wikibase: Wikibase,
+    model_obj: EntityBase,
+    target_model: type[ItemBase],
+    response: Response | None = None,
+):
     """
     Handle item creation
     :param wikibase:
     :param model_obj:
     :param target_model:
+    :param response: optional FastAPI response, used to report skipped sitelink changes
     :return:
     """
     try:
         item: ItemEntity = create_item_from_model(model_obj, wikibase.wbi)
         print(item.get_json())
+        sitelink_changes = get_sitelink_changes_from_model(model_obj, item)
         created_item = wikibase.write_item(item)
+        if sitelink_changes and created_item is not None and created_item.id:
+            warnings = wikibase.apply_sitelink_changes(created_item.id, sitelink_changes)
+            _report_sitelink_warnings(response, warnings)
+            created_item = wikibase.get_item(created_item.id)
         created_model = get_model_from_item(created_item, target_model)
         return created_model
     except Exception as e:

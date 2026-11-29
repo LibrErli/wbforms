@@ -9,6 +9,11 @@ WIKIBASE_TYPE = "wikibase_type"
 WIKIBASE_ID = "WIKIBASE_ID"
 WIKIDATA_ID = "WIKIDATA_ID"
 
+# Sentinel wikibase_id for sitelink slots: sitelinks are not claims, they are
+# mapped to the entity's sitelinks (written via wbsetsitelink/wbremoveritelinks).
+SITELINK_WB_ID = "schema:sitelink"
+SITELINK_WB_TYPE = "sitelink"
+
 
 class _EmptyStringsMixin(BaseModel):
     @model_validator(mode="before")
@@ -138,3 +143,10 @@ class WikibaseReferenceBase(_EmptyStringsMixin):
 class Coordinate(BaseModel):
     longitude: float
     latitude: float
+
+
+class SitelinkValue(BaseModel):
+    """One sitelink: target wiki site id (e.g. 'dewiki', 'wikidatawiki') plus page title."""
+
+    site: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]*$", description="Wikibase site id, e.g. dewiki or wikidatawiki")]
+    title: Annotated[str, Field(description="Page title on the target wiki")]

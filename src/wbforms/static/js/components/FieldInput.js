@@ -35,8 +35,30 @@ export default {
     const isNumber = computed(() => props.field.wikibase_type === "quantity");
     const isUrl = computed(() => props.field.wikibase_type === "url");
     const isTime = computed(() => props.field.wikibase_type === "time");
-    const isList = computed(() => props.field.field_type === "list");
+    const isSitelink = computed(
+      () =>
+        props.field.field_type === "sitelink" ||
+        props.field.wikibase_type === "sitelink",
+    );
+    const isList = computed(
+      () => props.field.field_type === "list" || isSitelink.value,
+    );
     const supportsRefs = computed(() => !!props.field.supports_references);
+
+    // Allowed target wikis from the schema annotation (e.g. ["dewiki", "wikidatawiki"]).
+    // Sites of already-loaded sitelinks are kept as options even when not listed in
+    // allowed_sites, so existing values render correctly and are preserved on save
+    // (the delta sync must see them, otherwise they would be removed).
+    const siteOptions = computed(() => {
+      const sites = props.field.allowed_sites;
+      const base = Array.isArray(sites) && sites.length ? [...sites] : [];
+      const vals = Array.isArray(props.modelValue) ? props.modelValue : [];
+      for (const v of vals) {
+        if (v && typeof v === "object" && v.site && !base.includes(v.site))
+          base.push(v.site);
+      }
+      return base.length ? base : null;
+    });
 
     const inputType = computed(() => {
       if (isNumber.value) return "number";
@@ -44,11 +66,14 @@ export default {
       return "text";
     });
 
+    const emptySitelink = () => ({ site: "", title: "" });
+
     const listVal = computed(() => {
       if (!isList.value) return [];
+      const empty = isSitelink.value ? emptySitelink() : "";
       if (Array.isArray(props.modelValue))
-        return props.modelValue.length ? props.modelValue : [""];
-      return props.modelValue ? [props.modelValue] : [""];
+        return props.modelValue.length ? props.modelValue : [empty];
+      return props.modelValue ? [props.modelValue] : [empty];
     });
 
     const singleSources = computed(() =>
@@ -61,8 +86,29 @@ export default {
       emit("update:modelValue", arr);
     }
 
+    function updateSitelink(idx, key, val) {
+      const arr = [...listVal.value];
+      const cur =
+        arr[idx] && typeof arr[idx] === "object" ? { ...arr[idx] } : emptySitelink();
+      cur[key] = val;
+      arr[idx] = cur;
+      emit("update:modelValue", arr);
+    }
+
+    function updateSingleSitelink(key, val) {
+      const cur =
+        props.modelValue && typeof props.modelValue === "object"
+          ? { ...props.modelValue }
+          : emptySitelink();
+      cur[key] = val;
+      emit("update:modelValue", cur);
+    }
+
     function addListItem() {
-      emit("update:modelValue", [...listVal.value, ""]);
+      emit("update:modelValue", [
+        ...listVal.value,
+        isSitelink.value ? emptySitelink() : "",
+      ]);
       if (supportsRefs.value) {
         const next = Array.isArray(props.sources) ? [...props.sources] : [];
         next.push([]);
@@ -105,12 +151,16 @@ export default {
       isNumber,
       isUrl,
       isTime,
+      isSitelink,
       isList,
+      siteOptions,
       inputType,
       listVal,
       supportsRefs,
       singleSources,
       updateList,
+      updateSitelink,
+      updateSingleSitelink,
       addListItem,
       removeListItem,
       sourcesForIndex,
@@ -125,8 +175,32 @@ export default {
       <template v-if="isList">
         <div v-for="(val, idx) in listVal" :key="idx" class="list-field-item-group">
           <div class="list-field-item">
+            <template v-if="isSitelink">
+              <select
+                v-if="siteOptions"
+                class="sitelink-site"
+                :value="val?.site ?? ''"
+                @change="updateSitelink(idx, 'site', $event.target.value)"
+              >
+                <option value="" disabled>{{ t('sitelink_select_site') }}</option>
+                <option v-for="s in siteOptions" :key="s" :value="s">{{ s }}</option>
+              </select>
+              <input
+                v-else
+                type="text"
+                :value="val?.site ?? ''"
+                :placeholder="t('sitelink_site_placeholder')"
+                @input="updateSitelink(idx, 'site', $event.target.value)"
+              />
+              <input
+                type="text"
+                :value="val?.title ?? ''"
+                :placeholder="t('sitelink_title_placeholder')"
+                @input="updateSitelink(idx, 'title', $event.target.value)"
+              />
+            </template>
             <item-search-input
-              v-if="isItem"
+              v-else-if="isItem"
               :model-value="val"
               @update:model-value="updateList(idx, $event)"
             />
@@ -158,8 +232,32 @@ export default {
 
       <!-- Single item field -->
       <template v-else>
+        <template v-if="isSitelink">
+          <select
+            v-if="siteOptions"
+            class="sitelink-site"
+            :value="modelValue?.site ?? ''"
+            @change="updateSingleSitelink('site', $event.target.value)"
+          >
+            <option value="" disabled>{{ t('sitelink_select_site') }}</option>
+            <option v-for="s in siteOptions" :key="s" :value="s">{{ s }}</option>
+          </select>
+          <input
+            v-else
+            type="text"
+            :value="modelValue?.site ?? ''"
+            :placeholder="t('sitelink_site_placeholder')"
+            @input="updateSingleSitelink('site', $event.target.value)"
+          />
+          <input
+            type="text"
+            :value="modelValue?.title ?? ''"
+            :placeholder="t('sitelink_title_placeholder')"
+            @input="updateSingleSitelink('title', $event.target.value)"
+          />
+        </template>
         <item-search-input
-          v-if="isItem"
+          v-else-if="isItem"
           :model-value="modelValue || ''"
           @update:model-value="$emit('update:modelValue', $event)"
         />

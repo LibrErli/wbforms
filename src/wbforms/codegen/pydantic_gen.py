@@ -17,6 +17,7 @@ from wbforms.datamodel.item import (
     ExtractedStatement,
     ItemBase,
     ItemStatementSubjectType,
+    SitelinkValue,
     Statement,
     WikibaseReferenceBase,
 )
@@ -53,6 +54,7 @@ RANGE_TO_PYTHON: dict[str, Any] = {
     "boolean": bool,
     "float": float,
     "uri": str,
+    "sitelink": SitelinkValue,
 }
 
 WIKIBASE_DTYPE_MAP: dict[str, str] = {

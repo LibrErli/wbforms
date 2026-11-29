@@ -118,6 +118,12 @@ const messages = {
 
     field_add_item: "Add",
 
+    sitelink_select_site: "Select wiki…",
+    sitelink_site_placeholder: "Site ID (e.g. dewiki)",
+    sitelink_title_placeholder: "Page title",
+    sitelink_write_warning:
+      "Some sitelinks could not be written and were skipped:",
+
     datetime_use_picker: "Use date picker",
     datetime_use_custom: "Enter custom value",
     datetime_format_hint:
@@ -234,6 +240,12 @@ const messages = {
     stmt_missing_required: "Pflichtfelder fehlen: {fields}",
 
     field_add_item: "Hinzufügen",
+
+    sitelink_select_site: "Wiki auswählen…",
+    sitelink_site_placeholder: "Site-ID (z. B. dewiki)",
+    sitelink_title_placeholder: "Seitentitel",
+    sitelink_write_warning:
+      "Einige Sitelinks konnten nicht geschrieben werden und wurden übersprungen:",
 
     datetime_use_picker: "Datumsauswahl verwenden",
     datetime_use_custom: "Eigenen Wert eingeben",

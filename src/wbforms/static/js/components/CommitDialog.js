@@ -30,7 +30,10 @@ export default {
 
     function toComparableString(value) {
       if (value == null) return null;
-      return Array.isArray(value) ? value.join(", ") : String(value);
+      if (Array.isArray(value)) return value.map(toComparableString).join(", ");
+      // sitelink value {site, title}
+      if (typeof value === "object") return `${value.site ?? ""}:${value.title ?? ""}`;
+      return String(value);
     }
 
     // Build a map of base-field-name → reference_fields for sources filtering / counting.
@@ -149,9 +152,24 @@ export default {
     function isEmptyValue(v) {
       // List inputs keep "" placeholder rows; the backend strips those, so a list
       // of only empty strings counts as empty here too.
-      if (Array.isArray(v)) return v.every((x) => x == null || x === "");
+      if (Array.isArray(v)) return v.every(isEmptyValue);
+      if (v && typeof v === "object") {
+        // sitelink value {site, title} is empty when both are blank; other objects
+        // (e.g. source blocks) are never treated as empty here
+        if ("site" in v || "title" in v) return !v.site && !v.title;
+        return false;
+      }
       return v == null || v === "";
     }
+
+    // Fields rendered as sitelink editors (site select + title input)
+    const sitelinkFields = computed(() => {
+      const names = new Set();
+      for (const f of props.entityConfig?.fields ?? []) {
+        if (f.field_type === "sitelink" || f.wikibase_type === "sitelink") names.add(f.name);
+      }
+      return names;
+    });
 
     // Mandatory fields that would stay empty after this write. Writes the backend
     // would reject anyway (create / statement add, both validated against the strict
@@ -224,13 +242,13 @@ export default {
         const prefix = props.entityConfig.endpoint_prefix;
         const body = {};
         const refMap = referenceFieldsByName.value;
-        for (const [k, v] of Object.entries(props.pendingData)) {
+        for (const [k, rawV] of Object.entries(props.pendingData)) {
           // `<X>_sources` companions: filter empty source blocks; only include when there's a change.
           if (k.endsWith("_sources")) {
             const baseName = k.slice(0, -"_sources".length);
             const refFields = refMap[baseName];
             if (!refFields) continue;
-            const filtered = filterSourcesValue(v, refFields);
+            const filtered = filterSourcesValue(rawV, refFields);
             const oldFiltered = filterSourcesValue(
               props.loadedData?.[k],
               refFields,
@@ -243,20 +261,18 @@ export default {
             body[k] = filtered;
             continue;
           }
-          const isEmpty =
-            v === null ||
-            v === undefined ||
-            v === "" ||
-            (Array.isArray(v) &&
-              v.every((x) => x === null || x === undefined || x === ""));
+          let v = rawV;
+          if (sitelinkFields.value.has(k)) {
+            // drop placeholder rows where site or title is still blank
+            v = (Array.isArray(rawV) ? rawV : []).filter(
+              (x) => x && x.site && x.title,
+            );
+          }
+          const isEmpty = isEmptyValue(v);
           if (isEmpty) {
             if (!props.isNew) {
               const oldVal = props.loadedData?.[k];
-              const wasEmpty =
-                oldVal == null ||
-                oldVal === "" ||
-                (Array.isArray(oldVal) && !oldVal.length);
-              if (!wasEmpty) body[k] = null;
+              if (!isEmptyValue(oldVal)) body[k] = null;
             }
             continue;
           }
@@ -272,6 +288,11 @@ export default {
           const qid = props.loadedData?.qid;
           result = await apiPut(`${prefix}/${qid}`, body);
         }
+        // Sitelink changes the server could not apply (e.g. WMF-blocked page check on
+        // FactGrid) come back in this response header and are surfaced as a warning.
+        const sitelinkWarnings = Array.isArray(result?.__sitelink_warnings)
+          ? result.__sitelink_warnings
+          : [];
 
         // Execute pending statement operations using the (possibly new) entity QID
         const entityQid = result?.qid ?? props.loadedData?.qid;
@@ -307,7 +328,7 @@ export default {
           }
         }
 
-        emit("saved", saved);
+        emit("saved", saved, sitelinkWarnings);
         close();
       } catch (e) {
         error.value = e.message;
@@ -325,6 +346,7 @@ export default {
       warnableMissing,
       ackIncomplete,
       canConfirm,
+      sitelinkFields,
       formatOpDisplay,
       opLabel,
       opIcon,

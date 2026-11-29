@@ -45,6 +45,7 @@ export default {
     const loadError = ref("");
     const loadLoading = ref(false);
     const success = ref("");
+    const sitelinkWarnings = ref([]);
     const commitOpen = ref(false);
 
     const pendingStatements = reactive({});
@@ -168,7 +169,7 @@ export default {
         selectedEntity.value.fields.forEach((f) => {
           if (f.field_type === "statement_list") return;
           // Use default_value if available, otherwise use empty string or list
-          const defaultVal = f.default_value !== undefined ? f.default_value : (f.field_type === "list" ? [] : "");
+          const defaultVal = f.default_value !== undefined ? f.default_value : (f.field_type === "list" || f.field_type === "sitelink" ? [] : "");
           console.log(`Setting field ${f.name} to default:`, defaultVal, "(from default_value:", f.default_value, ")");
           pendingData[f.name] = defaultVal;
           if (f.supports_references) {
@@ -178,6 +179,7 @@ export default {
       }
       loadError.value = "";
       success.value = "";
+      sitelinkWarnings.value = [];
     }
 
     let initializing = false;
@@ -209,7 +211,7 @@ export default {
         if (f.field_type === "statement_list") return;
         // Use data value if present, otherwise use default_value if available, otherwise use empty
         const dataVal = data[f.name];
-        const defaultVal = f.default_value !== undefined ? f.default_value : (f.field_type === "list" ? [] : "");
+        const defaultVal = f.default_value !== undefined ? f.default_value : (f.field_type === "list" || f.field_type === "sitelink" ? [] : "");
         console.log(`applyEntity - field ${f.name}: data value =`, dataVal, `default_value =`, f.default_value, `using =`, dataVal ?? defaultVal);
         pendingData[f.name] = dataVal ?? defaultVal;
         if (f.supports_references) {
@@ -225,6 +227,7 @@ export default {
       closeWdSearch();
       loadLoading.value = true;
       loadError.value = "";
+      sitelinkWarnings.value = [];
       try {
         const prefix = selectedEntity.value.endpoint_prefix;
         const data = await apiFetch(`${prefix}/${qidInput.value.trim()}`);
@@ -425,7 +428,7 @@ export default {
       }
     }
 
-    function onSaved(entity) {
+    function onSaved(entity, warnings = []) {
       isNew.value = false;
       applyEntity(entity);
       if (entity?.qid) {
@@ -437,8 +440,10 @@ export default {
         );
       }
       success.value = t("entity_saved", { qid: entity?.qid ?? "(unknown)" });
+      sitelinkWarnings.value = Array.isArray(warnings) ? warnings : [];
       setTimeout(() => {
         success.value = "";
+        sitelinkWarnings.value = [];
       }, 5000);
     }
 
@@ -481,6 +486,7 @@ export default {
       loadError,
       loadLoading,
       success,
+      sitelinkWarnings,
       commitOpen,
       loadedQid,
       pendingCount,
@@ -595,6 +601,12 @@ export default {
         <section class="main-pane">
           <div v-if="loadError" class="error-banner">{{ loadError }}</div>
           <div v-if="success" class="success-banner">{{ success }}</div>
+          <div v-if="sitelinkWarnings.length" class="warning-banner">
+            <strong>{{ t('sitelink_write_warning') }}</strong>
+            <ul>
+              <li v-for="(w, i) in sitelinkWarnings" :key="i">{{ w }}</li>
+            </ul>
+          </div>
 
           <div v-if="fgSearchActive" class="card fg-search-results">
             <div class="fg-search-header">

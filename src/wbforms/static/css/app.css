@@ -258,6 +258,10 @@ label {
 .list-field-item > :first-child { flex: 1; min-width: 0; }
 .list-field-item-group { margin-bottom: 0.4rem; }
 
+/* Sitelink row: fixed-width site select + flexible title input */
+.list-field-item .sitelink-site { flex: 0 0 9rem; }
+.list-field-item > input { flex: 1; min-width: 0; }
+
 /* DateTime field: picker / custom text + mode toggle */
 .datetime-input {
   flex: 1;

@@ -310,8 +310,10 @@ class Wikibase(BaseModel):
         try:
             if fix_known_issues:
                 self._fix_known_entity_issues(item)
-            # Remove sitelinks to avoid validation errors when the linked pages don't exist
-            # The editor doesn't modify sitelinks, so it's safe to remove them before writing
+            # Never send sitelinks inside the wbeditentity payload: on FactGrid the
+            # server-side page-exists check against the target WMF wiki is blocked
+            # (WMF API access restrictions), which fails the whole write. Sitelinks
+            # edited in the form are applied post-write via apply_sitelink_changes().
             if hasattr(item, 'sitelinks') and item.sitelinks:
                 item.sitelinks.sitelinks.clear()
             res = item.write(
@@ -350,6 +352,58 @@ class Wikibase(BaseModel):
             else:
                 logger.error(f"Failed to write item {item.id}: {e}")
                 raise e
+
+    def _api_post(self, params: dict) -> dict:
+        """POST an action-API call with the current login session (incl. CSRF edit token)."""
+        login = self.wbi.login
+        if login is None:
+            raise ValueError("API write requires an authenticated session (auth_config missing)")
+        session = login.get_session()
+        data = {"format": "json", "token": login.get_edit_token(), **params}
+        resp = session.post(self.mediawiki_api_url.unicode_string(), data=data)
+        resp.raise_for_status()
+        return resp.json()
+
+    def apply_sitelink_changes(
+        self,
+        item_id: str,
+        changes: dict[str, dict[str, str]],
+    ) -> list[str]:
+        """Apply sitelink add/change/remove to an item via the dedicated action API modules
+        (wbsetsitelink / wbremoveritelinks) — these bypass the wbeditentity payload whose
+        remote page check is blocked by the WMF on FactGrid.
+
+        :param item_id: QID of the item
+        :param changes: {"set": {site: title}, "remove": {site: title}} as computed by
+            wbforms.wbgenerator.get_sitelink_changes_from_model
+        :return: list of warning strings for changes that could not be applied
+            (e.g. WMF-side block, sitelink already used by another item). Individual
+            failures never raise — the rest of the item stays written.
+        """
+        warnings: list[str] = []
+        for site, title in (changes.get("set") or {}).items():
+            try:
+                res = self._api_post({"action": "wbsetsitelink", "id": item_id, "site": site, "title": title})
+                if "error" in res:
+                    warnings.append(f"wbsetsitelink {site}:{title} on {item_id}: {res['error'].get('info', res['error'])}")
+                else:
+                    logger.info(f"Set sitelink {site}:{title} on {item_id}")
+            except Exception as e:
+                warnings.append(f"wbsetsitelink {site}:{title} on {item_id}: {e}")
+        for site, title in (changes.get("remove") or {}).items():
+            try:
+                res = self._api_post(
+                    {"action": "wbremoveritelinks", "id": item_id, "sitelinks": f"{site}|{title}"}
+                )
+                if "error" in res:
+                    warnings.append(f"wbremoveritelinks {site}:{title} on {item_id}: {res['error'].get('info', res['error'])}")
+                else:
+                    logger.info(f"Removed sitelink {site}:{title} from {item_id}")
+            except Exception as e:
+                warnings.append(f"wbremoveritelinks {site}:{title} on {item_id}: {e}")
+        for w in warnings:
+            logger.warning(f"Sitelink change skipped: {w}")
+        return warnings
 
     @staticmethod
     def get_entity_id(entity_url: str) -> str:
