@@ -2,7 +2,9 @@
 
 Covers the factgrid_besucherbuch schema: the `sitelink` slot maps to the entity's
 sitelinks (not to claims), is read back into the form model, and the write delta
-is applied via wbsetsitelink/wbremoveritelinks after the main wbeditentity write.
+is applied after the main wbeditentity write via wbsetsitelink (linksite/linktitle;
+FactGrid requires "linksite") and wbeditentity sitelinks-remove (FactGrid has no
+wbremoveritelinks module).
 No network calls are made.
 """
 
@@ -189,7 +191,9 @@ def _wikibase_with_fake_session(session) -> Wikibase:
 
 
 class TestApplySitelinkChanges(unittest.TestCase):
-    """apply_sitelink_changes uses wbsetsitelink/wbremoveritelinks and collects warnings."""
+    """apply_sitelink_changes uses wbsetsitelink (linksite/linktitle) and wbeditentity-remove
+    and collects warnings. FactGrid requires "linksite" on wbsetsitelink and does not
+    register wbremoveritelinks."""
 
     def test_set_and_remove_calls(self):
         session = _FakeSession()
@@ -198,10 +202,12 @@ class TestApplySitelinkChanges(unittest.TestCase):
             "Q123", {"set": {"dewiki": "Foo", "wikidatawiki": "Q42"}, "remove": {"commonswiki": "Category:X"}}
         )
         self.assertEqual(warnings, [])
-        actions = [(c["action"], c.get("site"), c.get("title") or c.get("sitelinks")) for c in session.calls]
-        self.assertIn(("wbsetsitelink", "dewiki", "Foo"), actions)
-        self.assertIn(("wbsetsitelink", "wikidatawiki", "Q42"), actions)
-        self.assertIn(("wbremoveritelinks", None, "commonswiki|Category:X"), actions)
+        sets = [(c["linksite"], c["linktitle"]) for c in session.calls if c["action"] == "wbsetsitelink"]
+        self.assertIn(("dewiki", "Foo"), sets)
+        self.assertIn(("wikidatawiki", "Q42"), sets)
+        removes = [c for c in session.calls if c["action"] == "wbeditentity"]
+        self.assertEqual(len(removes), 1)
+        self.assertEqual(json.loads(removes[0]["data"]), {"sitelinks": {"commonswiki": {"remove": ""}}, "type": "item"})
         for c in session.calls:
             self.assertEqual(c["id"], "Q123")
             self.assertEqual(c["token"], "csrftoken")

@@ -1,5 +1,6 @@
 import functools
 import hashlib
+import json
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -369,9 +370,15 @@ class Wikibase(BaseModel):
         item_id: str,
         changes: dict[str, dict[str, str]],
     ) -> list[str]:
-        """Apply sitelink add/change/remove to an item via the dedicated action API modules
-        (wbsetsitelink / wbremoveritelinks) — these bypass the wbeditentity payload whose
-        remote page check is blocked by the WMF on FactGrid.
+        """Apply sitelink add/change/remove to an item post-write — the main wbeditentity
+        payload never carries sitelinks, because on FactGrid its server-side remote page
+        check against the target WMF wiki is blocked and fails the whole write.
+
+        Adds/changes go through the dedicated wbsetsitelink module using its linksite/
+        linktitle parameters (FactGrid's module requires "linksite"; site/title alone are
+        rejected with 'The "linksite" parameter must be set'). Removals go through
+        wbeditentity with a sitelinks-remove-only payload, because FactGrid does not
+        register the wbremoveritelinks module.
 
         :param item_id: QID of the item
         :param changes: {"set": {site: title}, "remove": {site: title}} as computed by
@@ -383,7 +390,9 @@ class Wikibase(BaseModel):
         warnings: list[str] = []
         for site, title in (changes.get("set") or {}).items():
             try:
-                res = self._api_post({"action": "wbsetsitelink", "id": item_id, "site": site, "title": title})
+                res = self._api_post(
+                    {"action": "wbsetsitelink", "id": item_id, "linksite": site, "linktitle": title}
+                )
                 if "error" in res:
                     warnings.append(f"wbsetsitelink {site}:{title} on {item_id}: {res['error'].get('info', res['error'])}")
                 else:
@@ -393,14 +402,18 @@ class Wikibase(BaseModel):
         for site, title in (changes.get("remove") or {}).items():
             try:
                 res = self._api_post(
-                    {"action": "wbremoveritelinks", "id": item_id, "sitelinks": f"{site}|{title}"}
+                    {
+                        "action": "wbeditentity",
+                        "id": item_id,
+                        "data": json.dumps({"sitelinks": {site: {"remove": ""}}, "type": "item"}),
+                    }
                 )
                 if "error" in res:
-                    warnings.append(f"wbremoveritelinks {site}:{title} on {item_id}: {res['error'].get('info', res['error'])}")
+                    warnings.append(f"remove sitelink {site}:{title} on {item_id}: {res['error'].get('info', res['error'])}")
                 else:
                     logger.info(f"Removed sitelink {site}:{title} from {item_id}")
             except Exception as e:
-                warnings.append(f"wbremoveritelinks {site}:{title} on {item_id}: {e}")
+                warnings.append(f"remove sitelink {site}:{title} on {item_id}: {e}")
         for w in warnings:
             logger.warning(f"Sitelink change skipped: {w}")
         return warnings
