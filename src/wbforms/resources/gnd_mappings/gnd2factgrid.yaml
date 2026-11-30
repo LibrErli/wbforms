@@ -1,0 +1,266 @@
+id: https://example.org/gnd2wikibase/gnd2factgrid
+name: gnd2factgrid
+description: >-
+  Mapping eines GND-Datensatzes (lobid.org/gnd/{id}.json) auf eine Wikibase-Entitaet.
+  Pro Slot legt eine Annotation fest, welcher JSON-Pfad im lobid-Dokument gelesen wird
+  (gnd_path), welches Wikibase-Property das Ziel ist (wikibase_property), welcher
+  Datentyp erzeugt wird (datatype: string|url|time|wikibase-item), welche benannten
+  Transformationen auf den Rohwert angewendet werden (transform, JSON-Liste) und
+  welche Referenz an jeden Claim gehaengt wird (reference, Profil aus targets.yaml).
+  Verknuepfte GND-Entitaeten werden ueber resolve_via: gnd per SPARQL in der
+  Ziel-Wikibase ueber deren GND-Property aufgeloest.
+default_prefix: gnd2wb
+prefixes:
+  linkml: https://w3id.org/linkml/
+  gnd2wb: https://example.org/gnd2wikibase/
+imports:
+  - linkml:types
+
+classes:
+  gnd_personensatz:
+    description: Ein GND-Personendatensatz, gemappt auf eine Factgrid-Entitaet
+    annotations:
+      # lobid-"type"-Marker, die der Datensatz haben muss, sonst Import-Abbruch
+      # (lobid-Personen: ["AuthorityResource", "DifferentiatedPerson"/"UndifferentiatedPerson", "Person"])
+      gnd_type: {value: '["Person"]'}
+      # fixed "instance of" beim Neuanlegen: FactGrid P2 -> Q7
+      # (kommt aus der Klasse, nicht aus targets.yaml, damit andere Entity-Typen
+      # ueber eigene Klassendefinitionen moeglich sind)
+      instance_of: {value: '{"property": "P2", "item": "Q7"}'}
+    slots:
+      - gnd_id
+      - viaf_id
+      - same_as
+      - preferred_name
+      - variant_names
+      - pseudonyms
+      - description_de
+      - gender
+      - date_of_birth
+      - date_of_death
+      - period_of_activity
+      - place_of_birth
+      - place_of_death
+      - place_of_activity
+      - title_of_nobility
+      - profession_or_occupation
+      - child
+      - sibling
+      - aunt_uncle_or_family
+      - spouse
+      - homepage
+      - family_name
+      - given_names
+
+slots:
+  gnd_id:
+    range: string
+    required: true
+    annotations:
+      gnd_path: {value: "gndIdentifier"}
+      wikibase_property: {value: "P76"}
+      datatype: {value: "string"}
+      reference: {value: "gnd"}
+
+  viaf_id:
+    range: string
+    annotations:
+      # sameAs-Eintrag der VIAF-collection; id -> letzte URI-Segment (VIAF-ID)
+      gnd_path: {value: "sameAs[?collection.abbr=VIAF].id"}
+      transform: {value: '["last_uri_segment"]'}
+      wikibase_property: {value: "P378"}
+      datatype: {value: "string"}
+      reference: {value: "gnd"}
+
+  same_as:
+    range: string
+    multivalued: true
+    annotations:
+      gnd_path: {value: "sameAs[*].id"}
+      target: {value: "sameas"}
+
+  preferred_name:
+    range: string
+    annotations:
+      gnd_path: {value: "preferredName"}
+      transform: {value: '["flip_name"]'}
+      target: {value: "label"}
+      label_languages: {value: '["de"]'}
+
+  variant_names:
+    range: string
+    multivalued: true
+    annotations:
+      gnd_path: {value: "variantName[*]"}
+      transform: {value: '["flip_name"]'}
+      target: {value: "alias"}
+      label_languages: {value: '["de"]'}
+
+  pseudonyms:
+    range: string
+    multivalued: true
+    annotations:
+      gnd_path: {value: "pseudonym[*].label"}
+      transform: {value: '["flip_name"]'}
+      wikibase_property: {value: "P1230"}
+      datatype: {value: "string"}
+      reference: {value: "gnd"}
+
+  description_de:
+    range: string
+    annotations:
+      gnd_path: {value: "biographicalOrHistoricalInformation[0]"}
+      target: {value: "description"}
+      label_languages: {value: '["de"]'}
+
+  gender:
+    range: string
+    annotations:
+      gnd_path: {value: "gender[0].id"}
+      transform: {value: '["uri_fragment", "map_value"]'}
+      value_map: {value: '{"male": "Q18", "female": "Q17"}'}
+      wikibase_property: {value: "P154"}
+      datatype: {value: "wikibase-item"}
+      reference: {value: "gnd"}
+
+  date_of_birth:
+    range: string
+    annotations:
+      gnd_path: {value: "dateOfBirth[0]"}
+      transform: {value: '["gnd_date_to_timevalue"]'}
+      wikibase_property: {value: "P77"}
+      datatype: {value: "time"}
+      reference: {value: "gnd"}
+
+  date_of_death:
+    range: string
+    annotations:
+      gnd_path: {value: "dateOfDeath[0]"}
+      transform: {value: '["gnd_date_to_timevalue"]'}
+      wikibase_property: {value: "P38"}
+      datatype: {value: "time"}
+      reference: {value: "gnd"}
+
+  period_of_activity:
+    range: string
+    annotations:
+      gnd_path: {value: "periodOfActivity[0]"}
+      transform: {value: '[{"name": "split_period", "delimiter": "-", "start_property": "P1504", "end_property": "P1505", "single_property": "P106"}]'}
+      datatype: {value: "time"}
+      reference: {value: "gnd"}
+
+  place_of_birth:
+    range: string
+    multivalued: true
+    annotations:
+      gnd_path: {value: "placeOfBirth[*].id"}
+      wikibase_property: {value: "P82"}
+      datatype: {value: "wikibase-item"}
+      resolve_via: {value: "gnd"}
+      reference: {value: "gnd"}
+
+  place_of_death:
+    range: string
+    multivalued: true
+    annotations:
+      gnd_path: {value: "placeOfDeath[*].id"}
+      wikibase_property: {value: "P168"}
+      datatype: {value: "wikibase-item"}
+      resolve_via: {value: "gnd"}
+      reference: {value: "gnd"}
+
+  place_of_activity:
+    range: string
+    multivalued: true
+    annotations:
+      gnd_path: {value: "placeOfActivity[*].id"}
+      wikibase_property: {value: "P1372"}
+      datatype: {value: "wikibase-item"}
+      resolve_via: {value: "gnd"}
+      reference: {value: "gnd"}
+
+  title_of_nobility:
+    range: string
+    multivalued: true
+    annotations:
+      gnd_path: {value: "titleOfNobility[*].id"}
+      wikibase_property: {value: "P26"}
+      datatype: {value: "wikibase-item"}
+      resolve_via: {value: "gnd"}
+      reference: {value: "gnd"}
+
+  profession_or_occupation:
+    range: string
+    multivalued: true
+    annotations:
+      gnd_path: {value: "professionOrOccupation[*].id"}
+      wikibase_property: {value: "P165"}
+      datatype: {value: "wikibase-item"}
+      resolve_via: {value: "gnd"}
+      reference: {value: "gnd"}
+
+  child:
+    range: string
+    multivalued: true
+    annotations:
+      gnd_path: {value: "hasChild[*].id"}
+      wikibase_property: {value: "P150"}
+      datatype: {value: "wikibase-item"}
+      resolve_via: {value: "gnd"}
+      reference: {value: "gnd"}
+
+  sibling:
+    range: string
+    multivalued: true
+    annotations:
+      gnd_path: {value: "hasSibling[*].id"}
+      wikibase_property: {value: "P203"}
+      datatype: {value: "wikibase-item"}
+      resolve_via: {value: "gnd"}
+      reference: {value: "gnd"}
+
+  aunt_uncle_or_family:
+    range: string
+    multivalued: true
+    annotations:
+      gnd_path: {value: "familialRelationship[*].id"}
+      wikibase_property: {value: "P629"}
+      datatype: {value: "wikibase-item"}
+      resolve_via: {value: "gnd"}
+      reference: {value: "gnd"}
+
+  spouse:
+    range: string
+    multivalued: true
+    annotations:
+      gnd_path: {value: "hasSpouse[*].id"}
+      wikibase_property: {value: "P84"}
+      datatype: {value: "wikibase-item"}
+      resolve_via: {value: "gnd"}
+      reference: {value: "gnd"}
+
+
+  homepage:
+    range: string
+    annotations:
+      gnd_path: {value: "homepage[0].id"}
+      wikibase_property: {value: "P156"}
+      datatype: {value: "url"}
+      reference: {value: "gnd"}
+
+  family_name:
+    range: string
+    annotations:
+      gnd_path: {value: "preferredNameEntityForThePerson.surname"}
+      wikibase_property: {value: "P247"}
+      datatype: {value: "wikibase-item"}
+      resolve_via: {value: "query:family_name"}
+
+  given_names:
+    range: string
+    multivalued: true
+    annotations:
+      gnd_path: {value: "preferredNameEntityForThePerson.forename[*]"}
+      wikibase_property: {value: "P248"}
+      datatype: {value: "wikibase-item"}
+      resolve_via: {value: "query:given_name"}

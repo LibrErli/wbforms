@@ -1,0 +1,113 @@
+# Ziel-Wikibases und deren SPARQL-/API-Konfiguration.
+# Alle Property-IDs und Endpunkte kommen aus dieser Datei, nicht aus dem Code.
+#
+# user_agent: User-Agent-Header fuer alle HTTP-Abrufe dieses Ziels (lobid.org,
+# SPARQL-Endpunkt, MediaWiki-API). Die lobid-Nutzungsrichtlinien
+# (https://lobid.org/usage-policy/, "User Agent setzen") bitten um eine
+# aussagekraeftige, ueber die Projektlaufzeit stabile Zeichenkette, die Projekt,
+# Institution oder Person identifiziert - optional mit Kontakt (mailto:...).
+# Ohne user_agent faellt der Code auf den Default in gnd2wikibase/__init__.py zurueck.
+targets:
+  wikidata:
+    label: Wikidata
+    user_agent: "gnd2wikibase/0.1.0 (+https://github.com/iccander/wiki-zeugs)"
+    # LinkML-Mapping-Schema fuer dieses Ziel (default, wenn --mapping nicht angegeben)
+    mapping: gnd2wikidata.yaml
+    api_url: https://www.wikidata.org/w/api.php
+    sparql_endpoint: https://query.wikidata.org/sparql
+    # Property mit der GND-ID in der Ziel-Wikibase (Aufloesung verknuepfter GND-Entitaeten)
+    gnd_property: P227
+    viaf_property: P214
+    geonames_property: P1566
+    language_code_property: P219
+    # "instance of" beim Neuanlegen steht nicht hier, sondern als instance_of-Annotation
+    # der Mapping-Klasse (z.B. P31 = Q5 in gnd2wikidata.yaml, P2 = Q7 in gnd2factgrid.yaml)
+    # Referenz-Profil "gnd": S248 (GND) + S227 (GND-ID) + S813 (heute)
+    reference_profiles:
+      gnd:
+        - {property: P248, item: Q36578}
+        - {property: P227, value: "{gnd_id}", datatype: string}
+        - {property: P813, value: today, datatype: time}
+    # collection.abbr des lobid-sameAs, dessen Entity-Link die QID in DIESER
+    # Ziel-Wikibase liefert (Vergleich case-insensitive, z.B. "WIKIDATA").
+    # Ohne diese Angabe wird die QID nur per SPARQL (gnd_property/viaf_property) gesucht.
+    sameas_abbr: WIKIDATA
+    # sameAs-Regeln: welcher URI-Bestandteil landet in welchem Property
+    sameas_rules:
+      - {match: "viaf.org", property: P214, transform: last_uri_segment}
+      - {match: "isni.org", property: P213, transform: last_uri_segment}
+      - {match: "orcid.org", property: P496, transform: last_uri_segment}
+      - {match: "kalliope-verbund.info", property: P9964, transform: gnd_id_value}
+      - {match: "deutsche-digitale-bibliothek.de", property: P13049, transform: gnd_id_value}
+      - {match: "lagis-hessen", property: P13226, transform: gnd_id_value}
+    # SPARQL-Templates; Platzhalter: {gnd_property}, {viaf_property}, {geonames_property},
+    # {language_code_property}, {value}, {label}, {gnd_id}
+    queries:
+      by_gnd: 'SELECT ?item WHERE { ?item wdt:{gnd_property} "{value}" } LIMIT 1'
+      by_viaf: 'SELECT ?item WHERE { ?item wdt:{viaf_property} "{value}" } LIMIT 1'
+      by_geonames: 'SELECT ?item WHERE { ?item wdt:{geonames_property} "{value}" } LIMIT 1'
+      by_language_code: 'SELECT ?item WHERE { ?item wdt:{language_code_property} "{value}" } LIMIT 1'
+      family_name: 'SELECT ?item WHERE { ?item rdfs:label "{value}"@de; wdt:P31/wdt:P279* wd:Q101352 } LIMIT 1'
+      given_name: 'SELECT ?item WHERE { VALUES ?s { wd:Q12308941 wd:Q11879590 } ?item rdfs:label "{value}"@de; wdt:P31 ?s } ORDER BY STRLEN(STR(?item)) LIMIT 1'
+      duplicate_search: >-
+        SELECT DISTINCT ?item ?itemLabel ?itemDescription WHERE {
+          VALUES ?such { "{label}"@de "{label}"@en "{label}"@fr "{label}"@mul "{label}"@it }
+          ?item wdt:P31 wd:Q5; (rdfs:label|skos:altLabel) ?such.
+          MINUS { ?item wdt:{gnd_property} ?gnd }
+          SERVICE wikibase:label { bd:serviceParam wikibase:language "de,mul,en,fr,it". }
+        } LIMIT 20
+
+  factgrid:
+    label: FactGrid
+    user_agent: "gnd2factgrid/0.1.0 <mailto:christian@librerli.eu>"
+    mapping: gnd2factgrid.yaml
+    api_url: https://database.factgrid.de/w/api.php
+    sparql_endpoint: https://database.factgrid.de/sparql
+    gnd_property: P76
+    viaf_property: P378
+    geonames_property: P418
+    # "instance of" beim Neuanlegen (P2 = Q7) steht als instance_of-Annotation
+    # der Klasse gnd_personensatz in gnd2factgrid.yaml
+    edit_call: {summary: "gnd2factgrid", tag: "gnd2factgrid"}
+    reference_profiles:
+      gnd:
+        - {property: P129, item: Q80692}
+        - {property: P76, value: "{gnd_id}", datatype: string}
+    # kein sameas_abbr: lobid verlinkt aktuell nicht auf FactGrid. QID-Aufloesung
+    # daher nur per SPARQL ueber gnd_property (P76) bzw. viaf_property (P378);
+    # ohne Treffer -> Neuanlage (--create).
+    # sameas_rules: Sitelinks aus dem lobid-sameAs (Wikidata-Eintrag + Wikipedia-Artikel)
+    sameas_rules:
+      - {match: "wikidata.org/entity/", property: "__sitelink__", transform: {name: "sitelink"}}
+      - {match: "de.wikipedia.org", property: "__sitelink__", transform: {name: "sitelink", site: "dewiki"}}
+      - {match: "en.wikipedia.org", property: "__sitelink__", transform: {name: "sitelink", site: "enwiki"}}
+    queries:
+      by_gnd: 'SELECT ?item WHERE { ?item wdt:{gnd_property} "{value}" } LIMIT 1'
+      by_viaf: 'SELECT ?item WHERE { ?item wdt:{viaf_property} "{value}" } LIMIT 1'
+      by_geonames: 'SELECT ?item WHERE { ?item wdt:{geonames_property} "{value}" } LIMIT 1'
+      family_name: 'SELECT ?item WHERE { ?item rdfs:label "{value}"@de; wdt:P2 wd:Q24499 } LIMIT 1'
+      given_name: 'SELECT ?item WHERE { VALUES ?s { wd:Q31776 } ?item rdfs:label "{value}"@de; wdt:P2 ?s }'
+      duplicate_search: 'SELECT ?item ?itemLabel WHERE { ?item rdfs:label "{label}"@de. MINUS { ?item wdt:{gnd_property} ?gnd } SERVICE wikibase:label { bd:serviceParam wikibase:language "de,en". } } LIMIT 20'
+
+  # Beispiel fuer eine eigene Wikibase-Instanz mit eigener GND-Property
+  example-wikibase:
+    label: Eigene Wikibase (Beispiel)
+    user_agent: "gnd2wikibase/0.1.0 (+https://github.com/iccander/wiki-zeugs)"
+    api_url: https://example.wikibase.cloud/w/api.php
+    sparql_endpoint: https://example.wikibase.cloud/query/sparql
+    gnd_property: P1
+    viaf_property: P2
+    geonames_property: P3
+    language_code_property: P4
+    reference_profiles:
+      gnd:
+        - {property: P5, item: Q1}
+        - {property: P1, value: "{gnd_id}", datatype: string}
+    # eigene Wikibase: hier ggf. sameas_abbr setzen, sobald lobid auf diese
+    # Instanz verlinkt (collection.abbr des sameAs, z.B. "MEINE-WIKIBASE")
+    queries:
+      by_gnd: 'SELECT ?item WHERE { ?item wdt:{gnd_property} "{value}" } LIMIT 1'
+      by_viaf: 'SELECT ?item WHERE { ?item wdt:{viaf_property} "{value}" } LIMIT 1'
+      by_geonames: 'SELECT ?item WHERE { ?item wdt:{geonames_property} "{value}" } LIMIT 1'
+      by_language_code: 'SELECT ?item WHERE { ?item wdt:{language_code_property} "{value}" } LIMIT 1'
+      duplicate_search: 'SELECT ?item ?itemLabel WHERE { ?item rdfs:label "{label}"@de. MINUS { ?item wdt:{gnd_property} ?gnd } SERVICE wikibase:label { bd:serviceParam wikibase:language "de,en". } } LIMIT 20'

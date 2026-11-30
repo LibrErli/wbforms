@@ -69,6 +69,17 @@ class Settings(BaseSettings):
     lobid_api_url: HttpUrl = HttpUrl("https://lobid.org/gnd/search")
     lobid_user_agent: str = "wbforms/1.0 (Wikibase Forms Editor; mailto:admin@example.org)"
 
+    # --- GND import (POST /gnd/import/{gnd_id} in api/gnd_import.py, via gnd2wikibase) ---
+    # Entry name in gnd2wikibase's mappings/targets.yaml that provides the property
+    # IDs, SPARQL templates, reference profiles and edit summary for the target
+    # instance. api_url/sparql_endpoint are always taken from the wikibase_* settings
+    # above, so the import follows the configured Wikibase deployment.
+    gnd_import_target: str = "factgrid"
+    # Optional overrides if gnd2wikibase is not installed as an editable checkout
+    # (default: gnd2wikibase's own mappings/ dir).
+    gnd_import_targets_path: Path | None = None
+    gnd_import_mapping_path: Path | None = None
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

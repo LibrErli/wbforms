@@ -83,6 +83,8 @@ export default {
     const gndContinue = ref(null);
     const gndTotalHits = ref(0);
     const gndLoadingMore = ref(false);
+    const gndImportingId = ref(null);
+    const gndImportError = ref("");
 
     function parseFormUrl() {
       const parts = window.location.pathname.split("/").filter(Boolean);
@@ -445,6 +447,34 @@ export default {
       }
     }
 
+    async function importGnd(result) {
+      if (gndImportingId.value) return;
+      gndImportingId.value = result.id;
+      gndImportError.value = "";
+      try {
+        const res = await apiPost(`/gnd/import/${encodeURIComponent(result.id)}`);
+        if (!res || res.error) {
+          throw new Error(res?.message || t("gnd_import_failed"));
+        }
+        closeGndSearch();
+        qidInput.value = res.target_id;
+        await load();
+        let msg = res.status === "existing"
+          ? t("gnd_import_existing", { gnd: res.gnd_id, qid: res.target_id })
+          : t("gnd_import_success", { gnd: res.gnd_id, qid: res.target_id });
+        const missing = res.missing?.length ?? 0;
+        if (missing > 0) {
+          msg += " - " + t("gnd_import_missing", { count: missing });
+        }
+        success.value = msg;
+        setTimeout(() => { success.value = ""; }, 10000);
+      } catch (e) {
+        gndImportError.value = e.message || t("gnd_import_failed");
+      } finally {
+        gndImportingId.value = null;
+      }
+    }
+
     async function importWd(result) {
       if (wdImportingId.value) return;
       wdImportingId.value = result.id;
@@ -593,6 +623,9 @@ export default {
       gndContinue,
       gndTotalHits,
       gndLoadingMore,
+      gndImportingId,
+      gndImportError,
+      importGnd,
       closeWdSearch,
       loadMoreWd,
       wdResults,
@@ -756,13 +789,19 @@ export default {
             </div>
             <p v-if="gndSearchLoading" class="gnd-search-status">{{ t('gnd_search_loading') }}</p>
             <p v-else-if="gndSearchError" class="gnd-search-status error">{{ gndSearchError }}</p>
-            <p v-else-if="!gndResults.length" class="gnd-search-status">{{ t('gnd_search_no_results') }}</p>
-            <ul v-else class="gnd-result-list">
+            <p v-if="gndImportError" class="gnd-search-status error">{{ gndImportError }}</p>
+            <p v-else-if="!gndResults.length && !gndSearchLoading && !gndSearchError" class="gnd-search-status">{{ t('gnd_search_no_results') }}</p>
+            <ul v-else-if="gndResults.length" class="gnd-result-list">
               <li v-for="r in gndResults" :key="r.id" class="gnd-result-item">
                 <a :href="'https://lobid.org/gnd/' + r.id" target="_blank" rel="noopener noreferrer" class="gnd-result-link">
                   <span class="gnd-result-label">{{ r.label }}</span>
                   <span class="gnd-result-id">({{ r.id }})</span>
                 </a>
+                <button class="secondary outline gnd-import-btn"
+                        :disabled="gndImportingId !== null"
+                        @click="importGnd(r)">
+                  {{ gndImportingId === r.id ? t("gnd_import_running") : t("gnd_import_button") }}
+                </button>
                 <span v-if="r.types && r.types.length" class="gnd-result-types">
                   <span v-for="ty in r.types" :key="ty" class="gnd-type-chip">{{ ty }}</span>
                 </span>

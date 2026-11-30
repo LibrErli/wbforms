@@ -25,6 +25,9 @@ classifiers=[
 requires-python = ">=3.12"
 dependencies = [
     "fastapi[standard]>=0.115.11",
+    # GND import (api/gnd_import.py); pinned to a commit so Docker builds
+    # (pip install ., no lockfile) and uv sync resolve the same code
+    "gnd2wikibase @ git+https://gitlab.com/LibrErli1/quickpy-gnd.git@b51eb3f44cd632a529f02548e5caa20a6c166cb4",
     "httpx>=0.27",
     "linkml-runtime>=1.8",
     "pydantic-settings>=2.8.1",
@@ -34,6 +37,10 @@ dependencies = [
     "wikibaseintegrator>=0.12.12",
     "wikibasemigrator>=0.0.20",
 ]
+
+# allow PEP 508 direct references (gnd2wikibase @ git+https://...) in dependencies
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [dependency-groups]
 dev = [
