@@ -114,3 +114,28 @@ development instead:
 ```shell
 PYTHONUTF8=1 uv run fastapi dev src/wbforms/main.py    # serves on port 8000
 ```
+
+### Updating a running deployment
+
+`git pull` + `docker compose restart` only reloads the bind-mounted source code
+(`./src/wbforms`); installed packages come from the image and stay as they were at
+build time. Whenever a change adds or updates a dependency (e.g. `gnd2wikibase`,
+pinned as a `git+https` dependency in `pyproject.toml`), the image must be rebuilt
+once:
+
+```shell
+git pull
+docker compose up -d --build
+```
+
+Building the image requires `git` (already installed in the Dockerfile) and network
+access to gitlab.com, because pip resolves the `gnd2wikibase @ git+https://…` direct
+reference at build time. At runtime the package is already installed in the image; the
+service then only needs outbound HTTPS to lobid.org (GND search/import) and to the
+configured Wikibase. After the one-time rebuild, plain pull + restart is sufficient
+again until the next dependency change.
+
+If wbforms runs from a host venv behind systemd instead of Docker, the equivalent
+update step after `git pull` is `.venv/bin/pip install .` (or `uv sync --locked`),
+then `systemctl restart <service>` — same rule: packages are only installed by an
+explicit install step, never by a restart.
