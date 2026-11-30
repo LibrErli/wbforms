@@ -62,6 +62,13 @@ class Settings(BaseSettings):
     # Request headers
     request_header_user_agent: str | None = None
 
+    # --- lobid.org GND API (search proxy /api/gnd-search in api/frontend.py) ---
+    # The lobid usage policy (https://lobid.org/usage-policy/) requires a User-Agent
+    # that identifies the application and carries a contact e-mail, so keep the
+    # mailto: part when overriding.
+    lobid_api_url: HttpUrl = HttpUrl("https://lobid.org/gnd/search")
+    lobid_user_agent: str = "wbforms/1.0 (Wikibase Forms Editor; mailto:admin@example.org)"
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

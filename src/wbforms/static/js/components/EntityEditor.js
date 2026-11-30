@@ -11,7 +11,7 @@ function isEmptyValue(v) {
 
 function stringifyForCompare(v) {
   if (v == null) return null;
-  return Array.isArray(v) ? v.join("") : String(v);
+  return Array.isArray(v) ? v.join("\x01") : String(v);
 }
 
 export default {
@@ -73,6 +73,16 @@ export default {
     const fgTotalHits = ref(0);
     const fgLoadingMore = ref(false);
     const fgLoadingId = ref(null);
+
+    // GND (lobid.org) search state
+    const gndResults = ref([]);
+    const gndSearchLoading = ref(false);
+    const gndSearchError = ref("");
+    const gndSearchActive = ref(false);
+    const gndSearchQuery = ref("");
+    const gndContinue = ref(null);
+    const gndTotalHits = ref(0);
+    const gndLoadingMore = ref(false);
 
     function parseFormUrl() {
       const parts = window.location.pathname.split("/").filter(Boolean);
@@ -222,9 +232,10 @@ export default {
 
     async function load() {
       if (!selectedEntity.value || !qidInput.value.trim()) return;
-      // Laden schliesst beide Suchergebnis-Listen (FactGrid + Wikidata)
+      // Laden schliesst alle Suchergebnis-Listen (FactGrid + Wikidata + GND)
       closeFgSearch();
       closeWdSearch();
+      closeGndSearch();
       loadLoading.value = true;
       loadError.value = "";
       sitelinkWarnings.value = [];
@@ -261,12 +272,12 @@ export default {
     }
 
     async function runSearches() {
-      // Beide Suchen (FactGrid + Wikidata) parallel asynchron ausloesen
-      await Promise.all([searchExternal(), searchLocal()]);
+      // Alle Suchen (FactGrid + Wikidata + GND) parallel asynchron ausloesen
+      await Promise.all([searchExternal(), searchLocal(), searchGnd()]);
     }
 
     async function searchExternal() {
-      // Priorit�t: searchText (aus dem search-wrap) > qidLabel > qidInput
+      // Priorität: searchText (aus dem search-wrap) > qidLabel > qidInput
       const query = searchText.value.trim() || qidLabel.value.trim() || qidInput.value.trim();
       if (!query) return;
 
@@ -320,7 +331,7 @@ export default {
     }
 
     async function searchLocal() {
-      // Priorit�t: searchText (aus dem search-wrap) > qidLabel > qidInput
+      // Priorität: searchText (aus dem search-wrap) > qidLabel > qidInput
       const query = searchText.value.trim() || qidLabel.value.trim() || qidInput.value.trim();
       if (!query) return;
 
@@ -379,6 +390,58 @@ export default {
         await load();
       } finally {
         fgLoadingId.value = null;
+      }
+    }
+
+    async function searchGnd() {
+      // Priorität: searchText (aus dem search-wrap) > qidLabel > qidInput
+      const query = searchText.value.trim() || qidLabel.value.trim() || qidInput.value.trim();
+      if (!query) return;
+
+      gndSearchQuery.value = query;
+      gndSearchActive.value = true;
+      gndSearchLoading.value = true;
+      gndSearchError.value = "";
+      gndResults.value = [];
+      try {
+        const data = await apiFetch(
+          `/api/gnd-search?q=${encodeURIComponent(query)}&limit=20`,
+        );
+        gndResults.value = data.results || [];
+        gndContinue.value = data.continue ?? null;
+        gndTotalHits.value = data.totalhits ?? 0;
+      } catch (e) {
+        gndSearchError.value = e.message || t("search_failed");
+        gndResults.value = [];
+      } finally {
+        gndSearchLoading.value = false;
+      }
+    }
+
+    function closeGndSearch() {
+      gndSearchActive.value = false;
+      gndResults.value = [];
+      gndSearchError.value = "";
+      gndSearchQuery.value = "";
+      gndContinue.value = null;
+      gndTotalHits.value = 0;
+    }
+
+    async function loadMoreGnd() {
+      if (gndContinue.value == null || gndLoadingMore.value) return;
+      gndLoadingMore.value = true;
+      gndSearchError.value = "";
+      try {
+        const data = await apiFetch(
+          `/api/gnd-search?q=${encodeURIComponent(gndSearchQuery.value)}&limit=20&sroffset=${gndContinue.value}`,
+        );
+        gndResults.value = gndResults.value.concat(data.results || []);
+        gndContinue.value = data.continue ?? null;
+        gndTotalHits.value = data.totalhits ?? gndTotalHits.value;
+      } catch (e) {
+        gndSearchError.value = e.message || t("search_failed");
+      } finally {
+        gndLoadingMore.value = false;
       }
     }
 
@@ -519,6 +582,17 @@ export default {
       fgTotalHits,
       fgLoadingMore,
       fgLoadingId,
+      searchGnd,
+      closeGndSearch,
+      loadMoreGnd,
+      gndResults,
+      gndSearchLoading,
+      gndSearchError,
+      gndSearchActive,
+      gndSearchQuery,
+      gndContinue,
+      gndTotalHits,
+      gndLoadingMore,
       closeWdSearch,
       loadMoreWd,
       wdResults,
@@ -673,7 +747,40 @@ export default {
             </div>
           </div>
 
-          <template v-if="selectedEntity && (isNew || loadedData) && !fgSearchActive && !wdSearchActive">
+          <div v-if="gndSearchActive" class="card gnd-search-results">
+            <div class="gnd-search-header">
+              <h3>{{ t('gnd_search_results_heading', { query: gndSearchQuery }) }}</h3>
+              <button class="icon-btn" @click="closeGndSearch" :title="t('search_cancel')">
+                <icon name="x" />
+              </button>
+            </div>
+            <p v-if="gndSearchLoading" class="gnd-search-status">{{ t('gnd_search_loading') }}</p>
+            <p v-else-if="gndSearchError" class="gnd-search-status error">{{ gndSearchError }}</p>
+            <p v-else-if="!gndResults.length" class="gnd-search-status">{{ t('gnd_search_no_results') }}</p>
+            <ul v-else class="gnd-result-list">
+              <li v-for="r in gndResults" :key="r.id" class="gnd-result-item">
+                <a :href="'https://lobid.org/gnd/' + r.id" target="_blank" rel="noopener noreferrer" class="gnd-result-link">
+                  <span class="gnd-result-label">{{ r.label }}</span>
+                  <span class="gnd-result-id">({{ r.id }})</span>
+                </a>
+                <span v-if="r.types && r.types.length" class="gnd-result-types">
+                  <span v-for="ty in r.types" :key="ty" class="gnd-type-chip">{{ ty }}</span>
+                </span>
+                <span v-if="r.life_dates || (r.professions && r.professions.length)" class="gnd-result-meta">
+                  {{ [r.life_dates, (r.professions || []).join(", ")].filter(Boolean).join(" · ") }}
+                </span>
+                <span v-if="r.bio" class="gnd-result-desc">{{ r.bio }}</span>
+              </li>
+            </ul>
+            <div v-if="gndResults.length" class="gnd-search-footer">
+              <span class="gnd-search-count">{{ t('gnd_search_count', { shown: gndResults.length, total: gndTotalHits }) }}</span>
+              <button v-if="gndContinue !== null" class="secondary outline" :disabled="gndLoadingMore" @click="loadMoreGnd">
+                {{ gndLoadingMore ? t('gnd_search_loading') : t('gnd_search_load_more') }}
+              </button>
+            </div>
+          </div>
+
+          <template v-if="selectedEntity && (isNew || loadedData) && !fgSearchActive && !wdSearchActive && !gndSearchActive">
             <h3>{{ isNew ? t('entity_new_heading', { name: getEntityLabel(selectedEntity) }) : t('entity_loaded_heading', { name: getEntityLabel(selectedEntity), qid: loadedQid }) }}</h3>
 
             <div v-if="simpleFields.length" class="card">

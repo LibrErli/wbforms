@@ -501,6 +501,93 @@ async def wikidata_search(
         return {"results": results, "continue": next_offset, "totalhits": totalhits}
 
 
+# lobid "type" values present on (nearly) every authority record; they carry no
+# information for the result chips, so they are filtered out of `types`.
+_LOBID_TYPE_NOISE = {"AuthorityResource", "DifferentiatedPerson", "UndifferentiatedPerson"}
+
+_BIO_MAX_LEN = 300
+
+
+async def _lobid_get(params: dict) -> dict:
+    """GET the configured lobid.org endpoint with the configured User-Agent.
+
+    Split out from the route so tests can monkeypatch the network call.
+    """
+    settings = get_settings()
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(
+            settings.lobid_api_url.unicode_string(),
+            params=params,
+            headers={
+                "User-Agent": settings.lobid_user_agent,
+                "Accept": "application/json",
+            },
+            timeout=15.0,
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+
+def _first(value):
+    """lobid serializes scalar fields as single-element lists; unwrap them."""
+    if isinstance(value, list):
+        return value[0] if value else None
+    return value
+
+
+def _map_lobid_member(m: dict) -> dict | None:
+    """Map one lobid JSON-LD member to the frontend result shape."""
+    gnd_id = m.get("gndIdentifier")
+    if not gnd_id:
+        return None
+    types = [t for t in m.get("type", []) if isinstance(t, str) and t not in _LOBID_TYPE_NOISE]
+    professions = [
+        p.get("label") for p in m.get("professionOrOccupation", []) if isinstance(p, dict) and p.get("label")
+    ]
+    dob, dod = _first(m.get("dateOfBirth")), _first(m.get("dateOfDeath"))
+    life_dates = f"{dob or '?'}–{dod or '?'}" if (dob or dod) else None
+    bio_parts = m.get("biographicalOrHistoricalInformation") or []
+    bio = " ".join(str(b) for b in bio_parts).strip() or None
+    if bio and len(bio) > _BIO_MAX_LEN:
+        bio = bio[: _BIO_MAX_LEN - 1].rstrip() + "…"
+    description = bio or (", ".join(professions) if professions else "")
+    return {
+        "id": gnd_id,
+        "label": m.get("preferredName") or gnd_id,
+        "description": description,
+        "types": types,
+        "life_dates": life_dates,
+        "professions": professions,
+        "bio": bio,
+    }
+
+
+@router.get("/api/gnd-search")
+async def gnd_search(
+    q: str = Query(..., min_length=1),
+    limit: int = 20,
+    sroffset: int = Query(0, ge=0),
+) -> dict:
+    """Proxy to the lobid.org GND search API (JSON-LD) to avoid CORS issues and to
+    send the identifying User-Agent required by the lobid usage policy.
+
+    lobid paginates with `from`/`size` and reports `totalItems`; there is no
+    `continue` object, so the next offset is computed here and returned as
+    `continue` (None when exhausted) — same contract as /api/wikidata-search.
+    Pass the previous `continue` value as `sroffset` to fetch the next page.
+    """
+    limit = max(1, min(limit, 100))
+    payload = await _lobid_get({"q": q, "format": "json", "size": limit, "from": sroffset})
+    results = [r for m in payload.get("member", []) if (r := _map_lobid_member(m)) is not None]
+    total = payload.get("totalItems") or 0
+    next_offset = sroffset + len(results)
+    return {
+        "results": results,
+        "continue": next_offset if next_offset < total else None,
+        "totalhits": total,
+    }
+
+
 @router.get("/api/entity-label")
 async def entity_label(qid: str = Query(...), language: str = "de") -> dict:
     """Resolve a single QID to its label and description via wbgetentities."""
