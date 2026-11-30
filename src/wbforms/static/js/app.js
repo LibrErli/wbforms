@@ -2,6 +2,7 @@ import {
   computed,
   createApp,
   nextTick,
+  onBeforeUnmount,
   onMounted,
   reactive,
   ref,
@@ -15,7 +16,7 @@ import LoginForm from "./components/LoginForm.js";
 import { useI18n } from "./i18n.js";
 
 // Expose Vue composition API globally so component files can do `const { ref } = Vue`
-window.Vue = { ref, reactive, computed, watch, nextTick, onMounted };
+window.Vue = { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount };
 
 function decodeJwt(token) {
   if (!token) return null;

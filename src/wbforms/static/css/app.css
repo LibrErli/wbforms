@@ -526,7 +526,30 @@ label {
   align-items: center;
   gap: 0.4rem;
 }
-.search-row > input { flex: 1; min-width: 0; }
+.search-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.search-input-wrap > input {
+  flex: 1;
+  min-width: 0;
+  /* Pico gives inputs margin-bottom; inside the flex wrap it would enlarge the
+     wrap, so the absolutely centered .search-trigger would sit below the input's midline */
+  margin-bottom: 0;
+}
+.search-input-wrap.has-search-trigger > input {
+  padding-right: 1.9rem;
+}
+.search-trigger {
+  position: absolute;
+  right: 0.2rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+}
 
 /* ----- Banners / status ---------------------------------------------------- */
 
@@ -721,17 +744,19 @@ dialog article { max-width: 760px; }
   color: var(--muted-color);
 }
 
-/* GND results: link + import button on the first row, then type chips, life dates/professions and bio */
+/* GND results: first row holds link, type chips (own column, not part of the link)
+   and the import button; then life dates/professions and bio */
 .gnd-result-item {
+  /* col 1 hugs the link so the type chips follow directly after label + id;
+     col 3 takes the remaining space and keeps the import button right-aligned */
+  grid-template-columns: auto auto minmax(0, 1fr);
   grid-template-areas:
-    "link button"
-    "types types"
-    "meta meta"
-    "desc desc";
+    "link types button"
+    "meta meta meta"
+    "desc desc desc";
 }
 .gnd-result-types {
   grid-area: types;
-  justify-self: end;
   white-space: nowrap;
 }
 .gnd-type-chip {

@@ -8,10 +8,11 @@ export default {
     modelValue: { type: String, default: "" },
     label: { type: String, default: "" },
     searchText: { type: String, default: "" },
+    withSearchAction: { type: Boolean, default: false },
   },
-  emits: ["update:modelValue", "update:label", "update:searchText"],
+  emits: ["update:modelValue", "update:label", "update:searchText", "search"],
   setup(props, { emit }) {
-    const { ref, computed, watch, nextTick } = Vue;
+    const { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } = Vue;
     const { t } = useI18n();
 
     // --- Selected state ---
@@ -30,6 +31,17 @@ export default {
     const activeIdx = ref(-1);
     const searchError = ref("");
     let debounceTimer = null;
+
+    // Root element, used to detect clicks outside the autocomplete
+    const wrapEl = ref(null);
+
+    function onDocumentClick(e) {
+      if (wrapEl.value && !wrapEl.value.contains(e.target)) {
+        suggestions.value = [];
+      }
+    }
+    onMounted(() => document.addEventListener("click", onDocumentClick));
+    onBeforeUnmount(() => document.removeEventListener("click", onDocumentClick));
 
     // --- Initialise from prop ---
     async function initFromQid(qid) {
@@ -159,6 +171,25 @@ export default {
       }, 300);
     }
 
+    // Trigger the search explicitly (Enter): refresh suggestions and notify
+    // the parent to run its searches.
+    function triggerSearch() {
+      clearTimeout(debounceTimer);
+      onSearchInput();
+      emit("search", searchText.value.trim());
+    }
+
+    // Search-icon click: run the search and close the autocomplete
+    // (no suggestion refetch, so it stays closed).
+    function onSearchIconClick() {
+      clearTimeout(debounceTimer);
+      suggestions.value = [];
+      activeIdx.value = -1;
+      const q = searchText.value.trim();
+      emit("update:searchText", q);
+      emit("search", q);
+    }
+
     function onBlur() {
       setTimeout(() => {
         const q = searchText.value.trim();
@@ -175,14 +206,14 @@ export default {
       if (e.key === "Enter") {
         if (activeIdx.value >= 0 && suggestions.value[activeIdx.value]) {
           select(suggestions.value[activeIdx.value]);
-          e.preventDefault();
         } else {
           const q = searchText.value.trim();
           if (q.match(/^Q\d+$/i)) {
             confirmQid(q);
-            e.preventDefault();
           }
+          triggerSearch();
         }
+        e.preventDefault();
         return;
       }
       if (!suggestions.value.length) return;
@@ -202,6 +233,7 @@ export default {
     }
 
     return {
+      wrapEl,
       selectedQid,
       selectedLabel,
       itemUrl,
@@ -215,13 +247,15 @@ export default {
       clearSelection,
       select,
       onSearchInput,
+      triggerSearch,
+      onSearchIconClick,
       onBlur,
       onKey,
       t,
     };
   },
   template: `
-    <div class="search-wrap">
+    <div class="search-wrap" ref="wrapEl">
       <!-- Selected mode: chip -->
       <div v-if="!isSearching && selectedQid" class="item-chip">
         <a
@@ -248,15 +282,22 @@ export default {
       <!-- Search mode -->
       <template v-else>
         <div class="search-row">
-          <input
-            v-model="searchText"
-            type="text"
-            :placeholder="t('search_placeholder')"
-            @input="onSearchInput"
-            @blur="onBlur"
-            @keydown="onKey"
-            autocomplete="off"
-          />
+          <div class="search-input-wrap" :class="{ 'has-search-trigger': withSearchAction }">
+            <input
+              v-model="searchText"
+              type="text"
+              :placeholder="t('search_placeholder')"
+              @input="onSearchInput"
+              @blur="onBlur"
+              @keydown="onKey"
+              autocomplete="off"
+            />
+            <button v-if="withSearchAction" class="icon-btn search-trigger" type="button"
+                    @mousedown.prevent
+                    @click="onSearchIconClick" :title="t('entity_search_external')">
+              <icon name="search" :size="14" />
+            </button>
+          </div>
           <button v-if="selectedQid" class="icon-btn" type="button"
                   @click="cancelSearch" :title="t('search_cancel')">
             <icon name="x" />

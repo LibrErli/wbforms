@@ -676,11 +676,13 @@ export default {
           <div class="rail-field">
             <label>{{ t('entity_load_label') }}</label>
             <item-search-input
-              v-model="qidInput"              
+              v-model="qidInput"
               :label="qidLabel"
               :searchText="searchText"
+              with-search-action
               @update:label="qidLabel = $event"
               @update:searchText="searchText = $event"
+              @search="runSearches"
               :disabled="!selectedEntity"
             />
             <button @click="load" :aria-busy="loadLoading" :disabled="!selectedEntity || !isValidQid" style="margin-top: 0.4rem;">
@@ -692,7 +694,7 @@ export default {
             {{ t('entity_new_button') }}
           </button>
 
-          <button class="secondary outline" :disabled="!selectedEntity || (!searchText.trim() && !qidLabel.trim() && !qidInput.trim())" @click="runSearches">
+          <button class="secondary outline" @click="runSearches">
             {{ t('entity_search_external') }}
           </button>
 
@@ -733,7 +735,7 @@ export default {
                 </a>
                 <span v-if="r.description" class="fg-result-desc">{{ r.description }}</span>
                 <button class="secondary outline fg-load-btn"
-                        :disabled="fgLoadingId !== null || loadLoading"
+                        :disabled="!selectedEntity || fgLoadingId !== null || loadLoading"
                         @click="loadFg(r)">
                   {{ fgLoadingId === r.id ? t("factgrid_loading_item") : t("entity_load_button") }}
                 </button>
@@ -797,14 +799,14 @@ export default {
                   <span class="gnd-result-label">{{ r.label }}</span>
                   <span class="gnd-result-id">({{ r.id }})</span>
                 </a>
+                <span v-if="r.types && r.types.length" class="gnd-result-types">
+                  <span v-for="ty in r.types" :key="ty" class="gnd-type-chip">{{ ty }}</span>
+                </span>
                 <button class="secondary outline gnd-import-btn"
                         :disabled="gndImportingId !== null"
                         @click="importGnd(r)">
                   {{ gndImportingId === r.id ? t("gnd_import_running") : t("gnd_import_button") }}
                 </button>
-                <span v-if="r.types && r.types.length" class="gnd-result-types">
-                  <span v-for="ty in r.types" :key="ty" class="gnd-type-chip">{{ ty }}</span>
-                </span>
                 <span v-if="r.life_dates || (r.professions && r.professions.length)" class="gnd-result-meta">
                   {{ [r.life_dates, (r.professions || []).join(", ")].filter(Boolean).join(" · ") }}
                 </span>
