@@ -30,7 +30,8 @@ only ever touches the properties the client sent.
 |---|---|
 | Single-value direct property | Mainsnak replaced in place on the existing claim (or one added if absent). |
 | MonolingualText direct property | Only the matching-language claim is replaced; other languages preserved. |
-| Multi-value direct property (list) | All claims for that property removed, then re-added (`_remove_property_claims` + `FORCE_APPEND`). |
+| Multi-value direct property (list), `<field>_sources` in request | All claims for that property removed, then re-added (`_remove_property_claims` + `FORCE_APPEND`); second pass re-attaches the payload's reference blocks positionally. |
+| Multi-value direct property (list), no `<field>_sources` in request | Merge by mainsnak value (`_merge_list_claims`): claims whose value is still present keep their references and qualifiers; vanished values are removed; new values are appended. |
 | Statement-reference field (e.g. `authors`) | All statements for the subject property removed, then rebuilt from the payload (wipe-and-rebuild). |
 | `<field>_sources` | Second pass re-attaches reference blocks to the matching direct-property claims. |
 | Field **not** in `model_fields_set` | Untouched. |
@@ -73,6 +74,20 @@ item. Fix: after a commit, `CommitDialog.js` re-fetches the full entity by QID a
 that, and `EntityEditor.js` re-applies it to the whole form (shared `applyEntity` helper),
 so fields, sources, and statement tables all reload. This also makes a normal item edit
 reflect statement ops that ran after the item write.
+
+### 3. Form save wiping references on multivalued direct properties — fixed
+
+The frontend commit sends every non-empty field in the item `PUT` body, but a
+`<field>_sources` companion only when the sources actually changed. The old list branch
+of `update_item_from_model` nevertheless wiped *all* claims of a multivalued property
+and re-added them reference-less whenever the field was present in the request — so an
+unrelated edit (e.g. only the description) deleted references (e.g. the GND import
+reference P129+P76) from exactly those properties whose slot is multivalued, while
+single-valued properties kept theirs (mainsnak replaced in place). Fix: when no
+`<field>_sources` is in the request, the list update merges by value
+(`_merge_list_claims`) and preserves references/qualifiers on kept claims. Locked in by
+`tests/test_wbgenerator_direct_references.py::TestDirectPropertyReferencesRoundTrip::test_update_values_only_multivalued_preserves_references`
+and the merge/removal tests next to it.
 
 ### 2. Direct-property edit wiping qualifiers — not reproduced
 

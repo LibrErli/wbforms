@@ -170,6 +170,49 @@ class TestDirectPropertyReferencesRoundTrip(unittest.TestCase):
         self.assertEqual(len(live_claims[0].references), 0)
         self.assertEqual(len(live_claims[1].references), 1)
 
+    def test_update_values_only_multivalued_preserves_references(self):
+        """Frontend commit sends all non-empty fields but no <field>_sources when sources
+        are unchanged: an unrelated edit (description) must not wipe references on a
+        multivalued property (regression: GND import refs were deleted this way)."""
+        vol = self._make_volume_with_proceedings()
+        item = create_item_from_model(vol, self.wbi)
+        update_item_from_model(
+            self.VolumeUpdate(description="neu", is_proceedings_from=["Q10", "Q20", "Q30"]),
+            item,
+        )
+        live_claims = [c for c in item.claims.get("P16") if not c.removed]
+        self.assertEqual(len(live_claims), 3)
+        self.assertEqual([len(c.references) for c in live_claims], [1, 0, 2])
+        block = live_claims[0].references.references[0]
+        self.assertEqual(block.snaks.snaks["P34"][0].datavalue["value"]["id"], "Q100")
+
+    def test_update_values_only_multivalued_merges_by_value(self):
+        """Without sources in the request, the list update merges by value: kept values
+        retain references, vanished values are removed, new values are appended."""
+        vol = self._make_volume_with_proceedings()
+        item = create_item_from_model(vol, self.wbi)
+        update_item_from_model(
+            self.VolumeUpdate(is_proceedings_from=["Q30", "Q40"]),
+            item,
+        )
+        live_claims = [c for c in item.claims.get("P16") if not c.removed]
+        live_values = [c.mainsnak.datavalue["value"]["id"] for c in live_claims]
+        self.assertEqual(sorted(live_values), ["Q30", "Q40"])
+        by_value = {c.mainsnak.datavalue["value"]["id"]: c for c in live_claims}
+        # Q30 was kept -> its two reference blocks survive
+        self.assertEqual(len(by_value["Q30"].references), 2)
+        # Q40 is new -> no references
+        self.assertEqual(len(by_value["Q40"].references), 0)
+
+    def test_update_values_only_multivalued_removes_all_when_emptied(self):
+        vol = self._make_volume_with_proceedings()
+        item = create_item_from_model(vol, self.wbi)
+        update_item_from_model(self.VolumeUpdate(is_proceedings_from=["Q99"]), item)
+        live_claims = [c for c in item.claims.get("P16") if not c.removed]
+        self.assertEqual(len(live_claims), 1)
+        self.assertEqual(live_claims[0].mainsnak.datavalue["value"]["id"], "Q99")
+        self.assertEqual(len(live_claims[0].references), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

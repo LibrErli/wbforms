@@ -1,6 +1,7 @@
 import logging
 import re
 import types as _types_module
+from collections import Counter
 from typing import Any, Union, get_args, get_origin
 
 from pydantic import AnyHttpUrl, BaseModel
@@ -76,6 +77,38 @@ def _remove_property_claims(item: ItemEntity, prop_nr: str) -> None:
             internal[prop_nr].remove(claim)
     if not internal[prop_nr]:
         del internal[prop_nr]
+
+
+def _merge_list_claims(item: ItemEntity, prop_nr: str, new_claims: list[Claim]) -> None:
+    """
+    Merge payload claims into the existing claims of ``prop_nr`` by mainsnak value.
+
+    Used when the request carries no ``<field>_sources`` for the property, i.e. the
+    payload is not authoritative for references: existing claims whose value is still
+    present are kept untouched (preserving their references and qualifiers), existing
+    claims whose value vanished are removed, and payload claims for new values are
+    appended. Same WBI remove workaround as ``_remove_property_claims``.
+    """
+    internal: dict = item.claims.claims
+    existing = [c for c in (internal.get(prop_nr) or []) if not c.removed]
+    new_values = [get_snak_value(c.mainsnak) for c in new_claims]
+    needed: Counter = Counter(new_values)
+    kept: Counter = Counter()
+    for claim in existing:
+        value = get_snak_value(claim.mainsnak)
+        if kept[value] < needed.get(value, 0):
+            kept[value] += 1
+        elif claim.id:
+            claim.remove()
+        else:
+            internal[prop_nr].remove(claim)
+    if prop_nr in internal and not internal[prop_nr]:
+        del internal[prop_nr]
+    remaining = needed - kept
+    for claim, value in zip(new_claims, new_values, strict=True):
+        if remaining.get(value, 0) > 0:
+            remaining[value] -= 1
+            item.claims.add(claim, action_if_exists=ActionIfExists.FORCE_APPEND)
 
 
 def _statement_ids_equal(a: str | None, b: str | None) -> bool:
@@ -240,9 +273,21 @@ def update_item_from_model(model: BaseModel, item: ItemEntity):
             prop_nr = Wikibase.get_entity_id(field_prop_id)
 
             if is_list:
-                _remove_property_claims(item, prop_nr)
-                for claim in claims:
-                    item.claims.add(claim, action_if_exists=ActionIfExists.FORCE_APPEND)
+                sources_field_name = f"{field_name}_sources"
+                sources_authoritative = (
+                    sources_field_name in model_cls.model_fields and sources_field_name in model.model_fields_set
+                )
+                if sources_authoritative:
+                    # The request carries reference blocks for this property, so the payload is
+                    # authoritative: wipe and rebuild, the second pass re-attaches the blocks
+                    # positionally to the fresh claims.
+                    _remove_property_claims(item, prop_nr)
+                    for claim in claims:
+                        item.claims.add(claim, action_if_exists=ActionIfExists.FORCE_APPEND)
+                else:
+                    # No <field>_sources in the request: merge by value so claims whose value is
+                    # still present keep their references and qualifiers (e.g. GND import refs).
+                    _merge_list_claims(item, prop_nr, claims)
             elif not claims:
                 continue
             elif field_type == datatypes.MonolingualText.DTYPE:
