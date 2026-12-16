@@ -33,6 +33,7 @@ dependencies = [
     "pydantic-settings>=2.8.1",
     "pydantic>=2.10.6",
     "pyjwt>=2.10.1",
+    "requests>=2.32",
     "sparqlwrapper>=2.0.0",
     "wikibaseintegrator>=0.12.12",
     "wikibasemigrator>=0.0.20",

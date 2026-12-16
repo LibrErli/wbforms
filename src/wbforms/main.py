@@ -1,5 +1,6 @@
 import logging
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
@@ -13,6 +14,7 @@ from wbforms.api.auth import login_user
 from wbforms.api.frontend import router as frontend_router
 from wbforms.api.oauth import router as oauth_router
 from wbforms.codegen import get_routers
+from wbforms.http import aclose_http_client
 from wbforms.settings import log_effective_settings
 
 
@@ -37,7 +39,15 @@ def _setup_logging() -> None:
 _setup_logging()
 log_effective_settings()
 
-app = FastAPI()
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    yield
+    # Close the shared outbound HTTP client (Gegenstellen proxies) on shutdown
+    await aclose_http_client()
+
+
+app = FastAPI(lifespan=_lifespan)
 
 _STATIC_DIR = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")

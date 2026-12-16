@@ -51,9 +51,12 @@ class FakeSession:
 
 class FakeLobidClient:
     record = RECORD
+    instances: list = []
 
-    def __init__(self, user_agent=None, **kw):
+    def __init__(self, user_agent=None, session=None, **kw):
         self.user_agent = user_agent
+        self.session = session
+        FakeLobidClient.instances.append(self)
 
     def fetch(self, gnd_id):
         if gnd_id == "000000000":
@@ -144,6 +147,7 @@ class TestGndImport(unittest.TestCase):
         FakeWriter.instances = []
         FakeWriter.existing_keys = set()
         FakeWriter.existing_sites = set()
+        FakeLobidClient.instances = []
         BUILD.update({"qid": None, "error": None, "data": None, "missing": []})
         self.patches = [
             patch.object(gnd_import, "LobidClient", FakeLobidClient),
@@ -162,6 +166,20 @@ class TestGndImport(unittest.TestCase):
 
     def _import(self, gnd_id="118540238", session=None, summary=None):
         return gnd_import.gnd_import(gnd_id=gnd_id, session=session or FakeSession(), summary=summary)
+
+    def test_lobid_client_gets_retrying_session_and_policy_user_agent(self):
+        self._import()
+        client = FakeLobidClient.instances[-1]
+        # usage policy: identifying User-Agent with contact is passed through
+        self.assertIn("mailto:", client.user_agent)
+        # transient DNS/connect/5xx failures must be retried (EAI_AGAIN in Docker)
+        self.assertIsNotNone(client.session)
+        adapter = client.session.get_adapter("https://lobid.org/gnd/118540238.json")
+        self.assertGreater(adapter.max_retries.connect, 0)
+        self.assertGreater(adapter.max_retries.total, 0)
+        self.assertIn(503, adapter.max_retries.status_forcelist)
+        self.assertTrue(adapter.max_retries.respect_retry_after_header)
+        self.assertNotIn("POST", adapter.max_retries.allowed_methods)
 
     def test_invalid_gnd_id_rejected(self):
         res = self._import(gnd_id="not-a-gnd-id")

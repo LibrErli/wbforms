@@ -5,7 +5,6 @@ from typing import get_args
 import html
 import re
 
-import httpx
 import yaml
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
@@ -20,6 +19,7 @@ from wbforms.datamodel.item import (
     StatementBase,
     WikibaseReferenceBase,
 )
+from wbforms.http import get_http_client
 from wbforms.settings import get_settings
 from wbforms.wbgenerator import _is_list_annotation, _wikibase_reference_class, get_statement_field_type
 from wbforms.wikibase import get_default_user_agent
@@ -419,29 +419,29 @@ async def entity_search(
     }
     if sroffset:
         params["sroffset"] = sroffset
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(
-            get_settings().wikibase_mediawiki_api_url.unicode_string(),
-            params=params,
-            headers={"User-Agent": get_default_user_agent()},
-            timeout=10.0,
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-        results = []
-        for r in payload.get("query", {}).get("search", []):
-            def clean_html(text):
-                return html.unescape(re.sub(r'<[^>]+>', '', text))
-            results.append({
-                "id": re.sub("Item:", "", r.get("title", "")),
-                "label": clean_html(r.get("titlesnippet", r.get("title", ""))),
-                "description": clean_html(r.get("snippet", "")),
-                "match": None,
-                "display": clean_html(r.get("titlesnippet", r.get("title", ""))),
-            })
-        next_offset = payload.get("continue", {}).get("sroffset")
-        totalhits = payload.get("query", {}).get("searchinfo", {}).get("totalhits")
-        return {"results": results, "continue": next_offset, "totalhits": totalhits}
+    client = get_http_client()
+    resp = await client.get(
+        get_settings().wikibase_mediawiki_api_url.unicode_string(),
+        params=params,
+        headers={"User-Agent": get_default_user_agent()},
+        timeout=10.0,
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+    results = []
+    for r in payload.get("query", {}).get("search", []):
+        def clean_html(text):
+            return html.unescape(re.sub(r'<[^>]+>', '', text))
+        results.append({
+            "id": re.sub("Item:", "", r.get("title", "")),
+            "label": clean_html(r.get("titlesnippet", r.get("title", ""))),
+            "description": clean_html(r.get("snippet", "")),
+            "match": None,
+            "display": clean_html(r.get("titlesnippet", r.get("title", ""))),
+        })
+    next_offset = payload.get("continue", {}).get("sroffset")
+    totalhits = payload.get("query", {}).get("searchinfo", {}).get("totalhits")
+    return {"results": results, "continue": next_offset, "totalhits": totalhits}
 
 
 @router.get("/api/wikidata-search")
@@ -475,30 +475,30 @@ async def wikidata_search(
     }
     if sroffset:
         params["sroffset"] = sroffset
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(
-            "https://www.wikidata.org/w/api.php",
-            params=params,
-            headers={"User-Agent": get_default_user_agent()},
-            timeout=10.0,
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-        results = []
-        for r in payload.get("query", {}).get("search", []):
-            def clean_html(text):
-                return html.unescape(re.sub(r'<[^>]+>', '', text))
-            title = r.get("title", "")
-            results.append({
-                "id": title,
-                "label": clean_html(r.get("titlesnippet", title)),
-                "description": clean_html(r.get("snippet", "")),
-                "match": None,
-                "display": clean_html(r.get("titlesnippet", title)),
-            })
-        next_offset = payload.get("continue", {}).get("sroffset")
-        totalhits = payload.get("query", {}).get("searchinfo", {}).get("totalhits")
-        return {"results": results, "continue": next_offset, "totalhits": totalhits}
+    client = get_http_client()
+    resp = await client.get(
+        "https://www.wikidata.org/w/api.php",
+        params=params,
+        headers={"User-Agent": get_default_user_agent()},
+        timeout=10.0,
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+    results = []
+    for r in payload.get("query", {}).get("search", []):
+        def clean_html(text):
+            return html.unescape(re.sub(r'<[^>]+>', '', text))
+        title = r.get("title", "")
+        results.append({
+            "id": title,
+            "label": clean_html(r.get("titlesnippet", title)),
+            "description": clean_html(r.get("snippet", "")),
+            "match": None,
+            "display": clean_html(r.get("titlesnippet", title)),
+        })
+    next_offset = payload.get("continue", {}).get("sroffset")
+    totalhits = payload.get("query", {}).get("searchinfo", {}).get("totalhits")
+    return {"results": results, "continue": next_offset, "totalhits": totalhits}
 
 
 # lobid "type" values present on (nearly) every authority record; they carry no
@@ -514,18 +514,18 @@ async def _lobid_get(params: dict) -> dict:
     Split out from the route so tests can monkeypatch the network call.
     """
     settings = get_settings()
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(
-            settings.lobid_api_url.unicode_string(),
-            params=params,
-            headers={
-                "User-Agent": settings.lobid_user_agent,
-                "Accept": "application/json",
-            },
-            timeout=15.0,
-        )
-        resp.raise_for_status()
-        return resp.json()
+    client = get_http_client()
+    resp = await client.get(
+        settings.lobid_api_url.unicode_string(),
+        params=params,
+        headers={
+            "User-Agent": settings.lobid_user_agent,
+            "Accept": "application/json",
+        },
+        timeout=15.0,
+    )
+    resp.raise_for_status()
+    return resp.json()
 
 
 def _first(value):
@@ -591,21 +591,21 @@ async def gnd_search(
 @router.get("/api/entity-label")
 async def entity_label(qid: str = Query(...), language: str = "de") -> dict:
     """Resolve a single QID to its label and description via wbgetentities."""
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(
-            get_settings().wikibase_mediawiki_api_url.unicode_string(),
-            params={
-                "action": "wbgetentities",
-                "ids": qid,
-                "props": "labels|descriptions",
-                "languages": language,
-                "uselang": language,
-                "format": "json",
-            },
-            headers={"User-Agent": get_default_user_agent()},
-            timeout=10.0,
-        )
-        resp.raise_for_status()
+    client = get_http_client()
+    resp = await client.get(
+        get_settings().wikibase_mediawiki_api_url.unicode_string(),
+        params={
+            "action": "wbgetentities",
+            "ids": qid,
+            "props": "labels|descriptions",
+            "languages": language,
+            "uselang": language,
+            "format": "json",
+        },
+        headers={"User-Agent": get_default_user_agent()},
+        timeout=10.0,
+    )
+    resp.raise_for_status()
     entities = resp.json().get("entities", {})
     entity = entities.get(qid, {})
     label = entity.get("labels", {}).get(language, {}).get("value", qid)

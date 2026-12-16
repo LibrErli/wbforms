@@ -41,6 +41,7 @@ from gnd2wikibase.writer import Writer
 
 from wbforms.api.auth import get_current_user
 from wbforms.datamodel.auth import WikibaseLoginTypes
+from wbforms.http import new_retrying_session
 from wbforms.session import WikibaseSession
 from wbforms.settings import get_settings
 from wbforms.wikibase import get_default_user_agent
@@ -126,8 +127,13 @@ def gnd_import(
         schema = MappingSchema.load(_mapping_path(target, targets_path))
 
         # lobid.org + SPARQL over a plain session (no OAuth credentials to lobid.org);
-        # only the write below uses the authenticated wbforms session.
-        lobid = LobidClient(user_agent=settings.lobid_user_agent)
+        # only the write below uses the authenticated wbforms session. The session
+        # carries a retry adapter so transient DNS/connect failures (EAI_AGAIN)
+        # and 429/5xx responses from lobid.org are retried with backoff.
+        lobid = LobidClient(
+            session=new_retrying_session(),
+            user_agent=settings.lobid_user_agent,
+        )
         resolver = Resolver(target, lobid=lobid)
 
         try:
