@@ -9,6 +9,7 @@ import {
   watch,
 } from "vue";
 import { apiFetch } from "./api.js";
+import { getConfig } from "./config.js";
 import EntityEditor from "./components/EntityEditor.js";
 import FieldInput from "./components/FieldInput.js";
 import Icon from "./components/Icon.js";
@@ -65,7 +66,7 @@ const App = {
 
     async function loadConfig() {
       try {
-        state.config = await apiFetch("/api/config");
+        state.config = await getConfig();
       } catch (e) {
         state.configError = e.message;
       }

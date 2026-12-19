@@ -355,6 +355,7 @@ def get_public_config() -> dict:
             and s.oauth_redirect_uri
         ),
         "wikibase_website": s.wikibase_website.unicode_string(),
+        "entity_search_autocomplete": s.entity_search_autocomplete,
     }
 
 

@@ -1,4 +1,5 @@
 import { apiFetch } from "../api.js";
+import { getConfig } from "../config.js";
 import { useI18n } from "../i18n.js";
 import { getLabel } from "../labelCache.js";
 
@@ -9,6 +10,9 @@ export default {
     label: { type: String, default: "" },
     searchText: { type: String, default: "" },
     withSearchAction: { type: Boolean, default: false },
+    // null = not set by the parent: fall back to the deployment-wide config
+    // flag (WBFORMS_ENTITY_SEARCH_AUTOCOMPLETE via /api/config).
+    autocomplete: { type: Boolean, default: null },
   },
   emits: ["update:modelValue", "update:label", "update:searchText", "search"],
   setup(props, { emit }) {
@@ -32,6 +36,17 @@ export default {
     const searchError = ref("");
     let debounceTimer = null;
 
+    // Autocomplete dropdown fed by /api/entity-search (target Wikibase).
+    // Resolution order: the `autocomplete` prop wins when the parent sets it;
+    // otherwise the deployment-wide flag WBFORMS_ENTITY_SEARCH_AUTOCOMPLETE
+    // (served through /api/config) applies. The downstream search result lists
+    // emitted via the "search" event are independent of this flag. Defaults to
+    // true so the dropdown keeps working when the config cannot be loaded.
+    const configAutocomplete = ref(true);
+    const autocompleteEnabled = computed(() =>
+      props.autocomplete !== null ? props.autocomplete : configAutocomplete.value,
+    );
+
     // Root element, used to detect clicks outside the autocomplete
     const wrapEl = ref(null);
 
@@ -40,7 +55,16 @@ export default {
         suggestions.value = [];
       }
     }
-    onMounted(() => document.addEventListener("click", onDocumentClick));
+    onMounted(() => {
+      document.addEventListener("click", onDocumentClick);
+      getConfig()
+        .then((cfg) => {
+          configAutocomplete.value = cfg?.entity_search_autocomplete !== false;
+        })
+        .catch(() => {
+          /* keep the default when the config cannot be loaded */
+        });
+    });
     onBeforeUnmount(() => document.removeEventListener("click", onDocumentClick));
 
     // --- Initialise from prop ---
@@ -153,7 +177,7 @@ export default {
       searchError.value = "";
       const q = searchText.value.trim();
       emit("update:searchText", q);
-      if (!q) {
+      if (!q || !autocompleteEnabled.value) {
         suggestions.value = [];
         return;
       }

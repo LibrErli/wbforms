@@ -62,6 +62,15 @@ class Settings(BaseSettings):
     # Request headers
     request_header_user_agent: str | None = None
 
+    # --- Frontend: entity search autocomplete ---
+    # Default for the SPA's ItemSearchInput autocomplete suggestion dropdown
+    # (fed by /api/entity-search, target Wikibase). Individual instances can
+    # override it via the component's `autocomplete` prop (e.g. the aside
+    # search in EntityEditor passes :autocomplete="false"). The downstream
+    # search result lists (FactGrid/Wikidata/GND) are independent of this
+    # flag. Served to the SPA via /api/config.
+    entity_search_autocomplete: bool = True
+
     # --- lobid.org GND API (search proxy /api/gnd-search in api/frontend.py) ---
     # The lobid usage policy (https://lobid.org/usage-policy/) requires a User-Agent
     # that identifies the application and carries a contact e-mail, so keep the

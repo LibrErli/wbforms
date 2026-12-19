@@ -680,6 +680,7 @@ export default {
               :label="qidLabel"
               :searchText="searchText"
               with-search-action
+              :autocomplete="false"
               @update:label="qidLabel = $event"
               @update:searchText="searchText = $event"
               @search="runSearches"

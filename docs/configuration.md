@@ -58,6 +58,12 @@ in-container path.
 | `WBFORMS_APP_BASE_URL` | Public base URL of the SPA (used for the post-login redirect) | `http://localhost:8000/` |
 | `WBFORMS_SESSION_TTL_MINUTES` | Lifetime of issued session tokens (JWT) | `60` |
 
+### Frontend search autocomplete
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `WBFORMS_ENTITY_SEARCH_AUTOCOMPLETE` | `true`/`false` — default for whether the entity search input (`ItemSearchInput`) shows the autocomplete suggestion dropdown fed by `/api/entity-search` (target Wikibase). Served to the SPA via `/api/config`; individual instances override it via the component's `autocomplete` prop (the aside search in `EntityEditor` passes `:autocomplete="false"`, since the downstream result lists replace the dropdown there). The downstream search result lists (FactGrid/Wikidata/GND) are independent of this flag. | `true` |
+
 ### Other environment variables (not `WBFORMS_`-prefixed)
 
 | Variable | Purpose | Default |
