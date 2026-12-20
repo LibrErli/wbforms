@@ -140,7 +140,14 @@ metadata cannot go out of sync.
 ## Form rendering (SPA)
 
 The static Vue 3 SPA (`src/wbforms/static/`, no build step) fetches
-`/api/schema/entities` and renders one form per entity type:
+`/api/schema/entities` and renders one form per entity type. The HTML shell is
+served with `Cache-Control: no-store`; all static assets (both the `/static`
+mount and the dated `/static-sxrm-<date>` namespace the shell references) are
+served with `Cache-Control: no-cache` via `_RevalidatingStaticFiles` in
+`main.py`, so browsers revalidate through the ETag on every load and frontend
+changes propagate on the next page load without bumping any URL prefix.
+
+The SPA renders one form per entity type:
 
 - `FieldInput.js` picks the widget from `wikibase_type`: `wikibase-item` →
   `ItemSearchInput` (autocomplete backed by the `/api/entity-search` proxy), `time` →

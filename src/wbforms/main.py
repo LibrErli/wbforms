@@ -8,6 +8,8 @@ import uvicorn
 from fastapi import Depends, FastAPI
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
+from starlette.types import Scope
 
 from wbforms.api import gnd_import, wd_migrate
 from wbforms.api.auth import login_user
@@ -50,15 +52,41 @@ async def _lifespan(app: FastAPI):
 app = FastAPI(lifespan=_lifespan)
 
 _STATIC_DIR = Path(__file__).parent / "static"
-app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
-# Use a deployment-specific URL for the SPA assets.  This prevents browsers that
-# previously reached another server for the same hostname from reusing its cached
-# JavaScript after a DNS cut-over.  Keep /static for existing image URLs and API
-# clients, while the HTML shell loads all executable assets from this namespace.
+
+
+class _RevalidatingStaticFiles(StaticFiles):
+    """StaticFiles that send `Cache-Control: no-cache` on every response.
+
+    Without an explicit Cache-Control header browsers fall back to heuristic
+    caching and can keep serving stale JavaScript for days after a deploy.
+    With `no-cache` the browser revalidates via ETag on every load and gets
+    the current file immediately (304 when unchanged), so frontend changes
+    propagate on the next page load without bumping any URL prefix.
+    """
+
+    def file_response(
+        self,
+        full_path: os.PathLike,
+        stat_result: os.stat_result,
+        scope: Scope,
+        status_code: int = 200,
+    ) -> Response:
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/static", _RevalidatingStaticFiles(directory=str(_STATIC_DIR)), name="static")
+# Dated prefix from the DNS cut-over on 2026-09-07: back then it forced browsers
+# to fetch fresh JavaScript from the new server instead of reusing the old
+# server's cached files. With _RevalidatingStaticFiles above it is no longer
+# load-bearing and does not need bumping on deploys; it is kept so existing
+# URLs keep working. The HTML shell (served no-store) loads all executable
+# assets from this namespace; /static remains for image URLs and API clients.
 app.mount(
-    "/static-sxrm-20260907",
-    StaticFiles(directory=str(_STATIC_DIR)),
-    name="static-sxrm-20260907",
+    "/static-sxrm-20261220",
+    _RevalidatingStaticFiles(directory=str(_STATIC_DIR)),
+    name="static-sxrm-20261220",
 )
 
 for router in get_routers():
