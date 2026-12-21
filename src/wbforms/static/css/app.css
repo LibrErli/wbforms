@@ -1049,6 +1049,78 @@ dialog article { max-width: 760px; }
   align-self: center;
 }
 
+/* Pencil button directly right of the record id in a local data result row:
+   title link and button share the "link" grid area via an inline flex row. */
+.ld-result-title {
+  grid-area: link;
+  min-width: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+.ld-result-title .ld-result-link {
+  grid-area: auto;
+}
+.ld-edit-btn {
+  width: 20px;
+  height: 20px;
+  align-self: center;
+  flex: 0 0 auto;
+}
+
+/* Edit modal for local data rows: same floating panel as the info modal,
+   but with one compact input per column and a save/cancel footer.
+   The input/button rules deliberately out-specify pico's
+   input:not([type=checkbox],[type=radio],[type=range]) and button rules,
+   which otherwise force a tall fixed height and generous padding. */
+.ld-edit-modal {
+  width: 480px;
+}
+.ld-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.ld-edit-field {
+  display: grid;
+  grid-template-columns: minmax(80px, auto) minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0;
+  font-size: 0.8em;
+}
+.ld-edit-field-name {
+  font-weight: 600;
+  color: var(--muted-color);
+  overflow-wrap: anywhere;
+}
+.ld-edit-field input.ld-edit-input {
+  width: 100%;
+  height: auto;
+  margin: 0;
+  padding: 0.1rem 0.35rem;
+  font-size: 0.85rem;
+  line-height: 1.3;
+}
+/* With an explicit modal height the body grows and scrolls, keeping the
+   footer pinned to the bottom. */
+.ld-edit-modal .ld-info-modal-body {
+  flex: 1 1 auto;
+}
+.ld-edit-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.4rem 0.75rem;
+  border-top: 1px solid var(--muted-border-color);
+}
+.ld-edit-footer button[type="button"] {
+  width: auto;
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.85rem;
+}
+
 /* Inline detail view in the local data search card: a chevron button right
    of the description line expands the full row directly below the result
    item (chevron points down while collapsed, up while expanded). */

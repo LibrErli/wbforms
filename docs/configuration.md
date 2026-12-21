@@ -73,9 +73,16 @@ across **all** files in parallel (one request to `/api/local-data-search`,
 results grouped per source). The tab titles and the source list are served to
 the SPA via `/api/config`.
 
+The dumps are **ingested into a SQLite database at startup** (see
+`wbforms/localdata.py`); all reads come from the DB, not from the XLSX files.
+When an item is created from a local record ("Neu"), the new FactGrid QID is
+written back into the DB (`POST /api/local-data/link`), so the record shows
+its QID/"Laden" button immediately and across restarts.
+
 | Variable | Purpose | Default |
 |---|---|---|
 | `WBFORMS_LOCAL_DATA_CONFIG` | Path to the YAML file listing the local XLSX sources | bundled `src/wbforms/resources/data/local_data.yaml` (registers the Besucherbuch dump plus a FooBar dummy copy) |
+| `WBFORMS_LOCAL_DATA_DB` | Path to the SQLite database holding the ingested local data and the written-back QID links (`~` is expanded) | `src/wbforms/resources/data/local_data.db` (next to the XLSX dumps and the YAML config) |
 
 The YAML format (the bundled file is a commented example):
 
@@ -112,8 +119,39 @@ Notes:
   with a log warning, so one bad entry cannot take down the whole search.
 - `sources: []` disables the local data search entirely; the card and the
   "Lokale Daten zeigen" button then stay hidden/disabled.
-- Each search result carries its `source` id; the draggable info modal shows
-  the source's tab title next to the record id.
+- Each search result carries its `source` id plus `dataset_id` and `row_key`
+  (the stable link key: the mapped id column, e.g. `Dump_ID`, with a `#<n>`
+  row-number fallback); the draggable info modal shows the source's tab title
+  next to the record id.
+- Direct edit: the pencil button right of the record id opens a draggable
+  modal with one input per column (raw values). Saving patches the row in the
+  SQLite DB (`PATCH /api/local-data/row`, authenticated); editing the source's
+  qid column sets, changes or clears the FactGrid link. The result list
+  refreshes after saving. `GET /api/local-data/row` returns the raw row
+  (all columns incl. empty ones, unformatted) for the modal.
+
+Startup sync (YAML ↔ DB, runs in the app lifespan):
+
+- New source in the YAML → full ingest (sha256 of the file is stored).
+- File unchanged → nothing to do.
+- File changed → re-ingest; existing QID links are preserved via the stable
+  `row_key` (rows whose `row_key` no longer exists lose their link, logged).
+- Source removed from the YAML → deactivated (`active=0`), not deleted: links
+  are kept in case the source reappears; searches only see `active=1`.
+
+Caveats:
+
+- **The DB file is the only persistence of the QID links** — include
+  `WBFORMS_LOCAL_DATA_DB` in the backup routine. In the sxrm deployment the
+  path is overridden via `.env.factgrid-prod` (`~/wbforms-data/local_data.db`).
+- Sources without an id column fall back to row-number `row_key`s, which can
+  shift when the file changes — links may then attach to the wrong row. Keep
+  an id column in the source mappings.
+- Stale links (item deleted in the Wikibase) are kept; there is no automatic
+  reconciliation. Linking the same row again overwrites the QID (last write
+  wins).
+- Single-writer assumption: WAL + `busy_timeout` mitigate concurrent access,
+  but the deployment stays single-worker.
 
 ### Other environment variables (not `WBFORMS_`-prefixed)
 

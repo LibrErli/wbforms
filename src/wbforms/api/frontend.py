@@ -1,17 +1,17 @@
 """Frontend routes: schema metadata endpoint, entity-search proxy, and SPA shell."""
 
-from pathlib import Path
-from typing import get_args
 import html
 import logging
 import re
+from pathlib import Path
+from typing import Annotated, get_args
 
-import openpyxl
 import yaml
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
+from wbforms.api.auth import get_current_user
 from wbforms.codegen import get_models
 from wbforms.codegen.endpoints import derive_endpoints
 from wbforms.datamodel.item import (
@@ -22,6 +22,16 @@ from wbforms.datamodel.item import (
     WikibaseReferenceBase,
 )
 from wbforms.http import get_http_client
+from wbforms.localdata import (
+    LocalDataSource,
+    fetch_rows,
+    get_dataset,
+    get_row,
+    list_active_datasets,
+    update_link,
+    update_row,
+)
+from wbforms.session import WikibaseSession
 from wbforms.settings import get_settings
 from wbforms.wbgenerator import _is_list_annotation, _wikibase_reference_class, get_statement_field_type
 from wbforms.wikibase import get_default_user_agent
@@ -61,13 +71,13 @@ def _label(name: str) -> str:
 
 def _get_localized_label(slot_name: str, language: str = "de") -> str:
     """Hole das lokalisierte Label für einen Slot aus dem Schema.
-    
+
     Falls der Slot local_names definiert hat, wird das Label für die
     angegebene Sprache zurückgegeben. Falls nicht, wird ein generisches
     Label aus dem Slot-Namen erstellt.
     """
     schema = _get_schema()
-    
+
     # Suche nach dem Slot in den Slots des Schemas
     slots = schema.get("slots", {})
     if slot_name in slots:
@@ -86,7 +96,7 @@ def _get_localized_label(slot_name: str, language: str = "de") -> str:
             for lang_data in local_names.values():
                 if isinstance(lang_data, dict) and "local_name_value" in lang_data:
                     return lang_data["local_name_value"]
-    
+
     # Fallback: generisches Label aus dem Slot-Namen
     return _label(slot_name)
 
@@ -187,7 +197,7 @@ def _build_entity_schema(
 ) -> dict:
     # Get local_names for the class from the LinkML schema
     class_local_names = _get_class_local_names(entity_name)
-    
+
     fields: list[dict] = []
 
     # Always expose label and description as top-level text inputs; requiredness follows
@@ -205,7 +215,7 @@ def _build_entity_schema(
                         local_names[lang] = {"local_name_value": name_obj["local_name_value"]}
                 return local_names
         return {}
-    
+
     for meta_name in ["label", "description"]:
         finfo = model_cls.model_fields.get(meta_name)
         if finfo is None:
@@ -218,10 +228,10 @@ def _build_entity_schema(
             label_value = _get_localized_label("label", language)
         else:
             label_value = _label(meta_name)
-        
+
         # Get local_names for term slots
         term_local_names = _get_term_slot_local_names(meta_name)
-        
+
         extra = finfo.json_schema_extra if isinstance(finfo.json_schema_extra, dict) else {}
         term_field: dict = {
             "name": meta_name,
@@ -266,7 +276,7 @@ def _build_entity_schema(
         wb_id = extra.get(WIKIBASE_ID, "")
         if wb_id in _INTERNAL_WB_IDS:
             continue
-        
+
         # Get local_names for this field/slot
         slot_local_names = _get_slot_local_names(fname)
 
@@ -290,7 +300,7 @@ def _build_entity_schema(
                 ref_cls = _strict_variant(ref_cls, all_models)
             # Get local_names for statement fields from their class definition
             stmt_local_names = _get_class_local_names(stmt_name)
-            
+
             fields.append(
                 {
                     "name": fname,
@@ -339,11 +349,7 @@ def _build_entity_schema(
                 descriptor["reference_fields"] = _build_reference_fields(_strict_variant(ref_cls, all_models), language)
         fields.append(descriptor)
 
-    return {
-        "name": entity_name,
-        "local_names": class_local_names if class_local_names else None,
-        "fields": fields
-    }
+    return {"name": entity_name, "local_names": class_local_names if class_local_names else None, "fields": fields}
 
 
 @router.get("/api/config")
@@ -360,19 +366,20 @@ def get_public_config() -> dict:
         ),
         "wikibase_website": s.wikibase_website.unicode_string(),
         "entity_search_autocomplete": s.entity_search_autocomplete,
-        # Local XLSX data sources backing the tabbed "Lokale Daten" search
-        # card; labels are returned as a map so the SPA can pick the active
-        # locale without refetching.
-        "local_data_sources": [{"id": src.id, "labels": src.labels()} for src in _load_local_data_sources()],
+        # Local data sources backing the tabbed "Lokale Daten" search
+        # card (active datasets from the SQLite local data DB); labels are
+        # returned as a map so the SPA can pick the active locale without
+        # refetching.
+        "local_data_sources": [{"id": src.id, "labels": src.labels()} for src in list_active_datasets()],
     }
 
 
 @router.get("/api/schema/entities")
 def get_schema_entities(
-    language: str = Query(default="de", description="Language for localized labels (e.g., 'en', 'de')")
+    language: str = Query(default="de", description="Language for localized labels (e.g., 'en', 'de')"),
 ) -> list[dict]:
     """Return schema metadata for all item-type entities, suitable for form generation.
-    
+
     The language parameter controls which localized labels are returned for fields.
     Falls back to English if the requested language is not available.
     """
@@ -439,15 +446,19 @@ async def entity_search(
     payload = resp.json()
     results = []
     for r in payload.get("query", {}).get("search", []):
+
         def clean_html(text):
-            return html.unescape(re.sub(r'<[^>]+>', '', text))
-        results.append({
-            "id": re.sub("Item:", "", r.get("title", "")),
-            "label": clean_html(r.get("titlesnippet", r.get("title", ""))),
-            "description": clean_html(r.get("snippet", "")),
-            "match": None,
-            "display": clean_html(r.get("titlesnippet", r.get("title", ""))),
-        })
+            return html.unescape(re.sub(r"<[^>]+>", "", text))
+
+        results.append(
+            {
+                "id": re.sub("Item:", "", r.get("title", "")),
+                "label": clean_html(r.get("titlesnippet", r.get("title", ""))),
+                "description": clean_html(r.get("snippet", "")),
+                "match": None,
+                "display": clean_html(r.get("titlesnippet", r.get("title", ""))),
+            }
+        )
     next_offset = payload.get("continue", {}).get("sroffset")
     totalhits = payload.get("query", {}).get("searchinfo", {}).get("totalhits")
     return {"results": results, "continue": next_offset, "totalhits": totalhits}
@@ -495,16 +506,20 @@ async def wikidata_search(
     payload = resp.json()
     results = []
     for r in payload.get("query", {}).get("search", []):
+
         def clean_html(text):
-            return html.unescape(re.sub(r'<[^>]+>', '', text))
+            return html.unescape(re.sub(r"<[^>]+>", "", text))
+
         title = r.get("title", "")
-        results.append({
-            "id": title,
-            "label": clean_html(r.get("titlesnippet", title)),
-            "description": clean_html(r.get("snippet", "")),
-            "match": None,
-            "display": clean_html(r.get("titlesnippet", title)),
-        })
+        results.append(
+            {
+                "id": title,
+                "label": clean_html(r.get("titlesnippet", title)),
+                "description": clean_html(r.get("snippet", "")),
+                "match": None,
+                "display": clean_html(r.get("titlesnippet", title)),
+            }
+        )
     next_offset = payload.get("continue", {}).get("sroffset")
     totalhits = payload.get("query", {}).get("searchinfo", {}).get("totalhits")
     return {"results": results, "continue": next_offset, "totalhits": totalhits}
@@ -597,43 +612,7 @@ async def gnd_search(
     }
 
 
-# --- Local data sources (XLSX dumps) ------------------------------------------
-
-
-class LocalDataColumns(BaseModel):
-    """Column mapping for one local data source.
-
-    The defaults match the bundled Besucherbuch dump; a source only overrides
-    the keys that differ in its `columns:` block of the YAML config.
-    """
-
-    label: str = "Label"
-    id: str = "Dump_ID"
-    qid: str = "FactGrid_QID"
-    gnd: str = "GND"
-    wikidata: str = "Wikidata_QID"
-    name_parts: list[str] = ["Vorname", "Nachname_straight"]
-    description: list[str] = ["Lebensdaten", "Beruf", "Wirkungsort", "Datum"]
-    format_dates: bool = True
-
-
-class LocalDataSource(BaseModel):
-    """One configured local XLSX data source (one tab in the search card)."""
-
-    id: str
-    label: str | dict[str, str]
-    path: Path
-    columns: LocalDataColumns = Field(default_factory=LocalDataColumns)
-
-    def labels(self) -> dict[str, str]:
-        """Normalized label map; a plain string applies to de and en alike."""
-        if isinstance(self.label, dict):
-            return {str(k): str(v) for k, v in self.label.items()}
-        return {"de": self.label, "en": self.label}
-
-
-_LOCAL_DATA_SOURCES_CACHE: list[LocalDataSource] | None = None
-_LOCAL_DATA_CACHE: dict[str, list[dict]] = {}
+# --- Local data sources (XLSX dumps, SQLite-backed via wbforms.localdata) -----
 
 # Date fragments in the dumps use the yyyy.mm.dd pattern (sometimes as ranges
 # like "1753.07.23-1753.07.30"); displayed values are converted to dd.mm.yyyy.
@@ -653,68 +632,6 @@ def _format_dates_de(value: str) -> str:
     return _LOCAL_DATA_DATE_RE.sub(repl, value)
 
 
-def _load_local_data_sources() -> list[LocalDataSource]:
-    """Load and cache the configured local data sources from the YAML file.
-
-    Relative `path` values resolve against the config file's directory.
-    Sources whose XLSX file is missing are skipped with a warning, so one
-    bad entry cannot take down the whole local search.
-    """
-    global _LOCAL_DATA_SOURCES_CACHE
-    if _LOCAL_DATA_SOURCES_CACHE is None:
-        config_path = get_settings().local_data_config
-        sources: list[LocalDataSource] = []
-        if config_path and config_path.is_file():
-            raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-            for entry in raw.get("sources") or []:
-                try:
-                    source = LocalDataSource(**entry)
-                except ValidationError as e:
-                    logger.warning("Ignoring invalid local data source %r: %s", entry, e)
-                    continue
-                if not source.path.is_absolute():
-                    source.path = (config_path.parent / source.path).resolve()
-                if not source.path.is_file():
-                    logger.warning(
-                        "Local data source %r skipped, file not found: %s",
-                        source.id,
-                        source.path,
-                    )
-                    continue
-                sources.append(source)
-        else:
-            logger.warning("Local data config not found: %s — no local data sources", config_path)
-        _LOCAL_DATA_SOURCES_CACHE = sources
-    return _LOCAL_DATA_SOURCES_CACHE
-
-
-def _load_local_data_records(source: LocalDataSource) -> list[dict]:
-    """Load one source's XLSX dump once and cache it as a list of dicts.
-
-    Each record maps the (stripped) column header to the cell value as a
-    stripped string; empty cells become "". Fully empty rows are skipped.
-    """
-    if source.id not in _LOCAL_DATA_CACHE:
-        wb = openpyxl.load_workbook(source.path, read_only=True, data_only=True)
-        try:
-            ws = wb.worksheets[0]
-            rows = ws.iter_rows(values_only=True)
-            header = [str(h).strip() if h is not None else "" for h in next(rows)]
-            records = []
-            for row in rows:
-                rec = {
-                    header[i]: ("" if v is None else str(v).strip())
-                    for i, v in enumerate(row)
-                    if i < len(header) and header[i]
-                }
-                if any(rec.values()):
-                    records.append(rec)
-        finally:
-            wb.close()
-        _LOCAL_DATA_CACHE[source.id] = records
-    return _LOCAL_DATA_CACHE[source.id]
-
-
 def _local_data_result(source: LocalDataSource, rec: dict) -> dict:
     """Map one dump record to the frontend result shape."""
     cols = source.columns
@@ -723,20 +640,14 @@ def _local_data_result(source: LocalDataSource, rec: dict) -> dict:
         return _format_dates_de(value) if cols.format_dates else value
 
     label = (
-        rec.get(cols.label)
-        or " ".join(p for p in (rec.get(k) for k in cols.name_parts) if p)
-        or rec.get(cols.id)
-        or ""
+        rec.get(cols.label) or " ".join(p for p in (rec.get(k) for k in cols.name_parts) if p) or rec.get(cols.id) or ""
     )
     return {
         "id": rec.get(cols.id) or label,
         "source": source.id,
         "label": label,
         "qid": rec.get(cols.qid) or None,
-        "description": " · ".join(
-            display(rec[c]) for c in cols.description if rec.get(c)
-        )
-        or None,
+        "description": " · ".join(display(rec[c]) for c in cols.description if rec.get(c)) or None,
         "gnd": rec.get(cols.gnd) or None,
         "wikidata": rec.get(cols.wikidata) or None,
         # Complete row (non-empty cells only) so the frontend can show
@@ -745,30 +656,52 @@ def _local_data_result(source: LocalDataSource, rec: dict) -> dict:
     }
 
 
+def _local_data_result_with_key(source: LocalDataSource, row: dict) -> dict:
+    """Map one DB row ({row_key, data, qid}) to the frontend result shape.
+
+    Adds `dataset_id` and `row_key` (link context for the write-back); the
+    display `id` is the stable `row_key`. The QID comes from the DB column
+    (authoritative), the row JSON mirrors it into the qid column for display.
+    """
+    result = _local_data_result(source, row["data"])
+    result["id"] = row["row_key"]
+    result["qid"] = row["qid"]
+    result["dataset_id"] = source.id
+    result["row_key"] = row["row_key"]
+    return result
+
+
 @router.get("/api/local-data-search")
-async def local_data_search(
+def local_data_search(
     q: str = Query(""),
     limit: int = Query(50, ge=1, le=500),
 ) -> dict:
-    """Search all configured local XLSX data sources (case-insensitive
-    substring match across all columns) and return the results grouped per
-    source — this backs the tabbed "Lokale Daten" search card in the SPA.
+    """Search all active local data sources (case-insensitive substring match
+    across all columns) and return the results grouped per source — this backs
+    the tabbed "Lokale Daten" search card in the SPA.
+
+    Reads from the SQLite local data DB (wbforms.localdata), which is synced
+    with the YAML config at startup. The substring filter runs in Python over
+    the raw row values (casefold) to keep exact parity with the previous
+    in-memory search — SQLite LIKE is only ASCII-case-insensitive and would
+    break umlaut search.
 
     Without a query (empty `q`) all records of every source are listed
     unfiltered — this backs the frontend's "Lokale Daten zeigen" button.
     `limit` caps the results per source; `totalhits` per source (and in
     total) reports all matches. The per-record shape matches the other
-    searches; each record additionally carries its `source` id.
+    searches; each record additionally carries its `source` id plus
+    `dataset_id` and `row_key` for the QID write-back.
     """
     needle = q.casefold()
     out_sources = []
     total_all = 0
-    for source in _load_local_data_sources():
+    for source in list_active_datasets():
         matches = []
-        for rec in _load_local_data_records(source):
-            if needle and not any(needle in v.casefold() for v in rec.values() if v):
+        for row in fetch_rows(source.id):
+            if needle and not any(needle in v.casefold() for v in row["data"].values() if v):
                 continue
-            matches.append(_local_data_result(source, rec))
+            matches.append(_local_data_result_with_key(source, row))
         total_all += len(matches)
         out_sources.append(
             {
@@ -779,6 +712,91 @@ async def local_data_search(
             }
         )
     return {"sources": out_sources, "totalhits": total_all}
+
+
+class LocalDataLink(BaseModel):
+    """QID write-back payload: link one local data row to a FactGrid item."""
+
+    dataset_id: str
+    row_key: str
+    qid: str = Field(min_length=1)
+
+
+@router.post("/api/local-data/link")
+def local_data_link(
+    payload: LocalDataLink,
+    session: Annotated[WikibaseSession, Depends(get_current_user)],
+) -> dict:
+    """Write back the FactGrid QID of an item created from a local data record.
+
+    Called by the SPA after a successful save of a "Neu" started from a local
+    data row (`startNewFromLd` context). Any authenticated user may set the
+    link — it originates from their own item creation. Returns the updated
+    record in the search-result shape so the frontend can patch its open
+    result list (qid + "Laden" button show immediately). Linking the same row
+    again overwrites the qid (last write wins); stale links (item deleted in
+    the Wikibase) are kept — no automatic reconciliation.
+    """
+    updated = update_link(payload.dataset_id, payload.row_key, payload.qid)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Local data row not found")
+    source = get_dataset(payload.dataset_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Local data source not found")
+    return _local_data_result_with_key(source, updated)
+
+
+@router.get("/api/local-data/row")
+def get_local_data_row(
+    dataset_id: str = Query(...),
+    row_key: str = Query(...),
+) -> dict:
+    """Raw row of one local data record for the edit modal: all columns
+    (including empty ones) with their raw, unformatted values — unlike the
+    search results, whose `fields` are display-formatted and omit empty
+    cells. Reading is public like the search itself."""
+    row = get_row(dataset_id, row_key)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Local data row not found")
+    return {
+        "dataset_id": dataset_id,
+        "row_key": row["row_key"],
+        "qid": row["qid"],
+        "fields": row["data"],
+    }
+
+
+class LocalDataRowPatch(BaseModel):
+    """Direct-edit payload: patch single columns of one local data row."""
+
+    dataset_id: str
+    row_key: str
+    fields: dict[str, str]
+
+
+@router.patch("/api/local-data/row")
+def patch_local_data_row(
+    payload: LocalDataRowPatch,
+    session: Annotated[WikibaseSession, Depends(get_current_user)],
+) -> dict:
+    """Direct edit of one local data row: correct column values or set /
+    change / clear the FactGrid QID (the source's qid column stays
+    authoritative for the link). Any authenticated user may edit, consistent
+    with the link write-back. Only columns present in the row are accepted
+    (400 otherwise); unknown dataset/row yields 404. Returns the updated raw
+    row in the same shape as GET /api/local-data/row."""
+    try:
+        updated = update_row(payload.dataset_id, payload.row_key, payload.fields)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Local data row not found")
+    return {
+        "dataset_id": payload.dataset_id,
+        "row_key": updated["row_key"],
+        "qid": updated["qid"],
+        "fields": updated["data"],
+    }
 
 
 @router.get("/api/entity-label")

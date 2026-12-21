@@ -89,6 +89,15 @@ class Settings(BaseSettings):
     # `sources: []` in the YAML disables the local data search entirely.
     local_data_config: Path = Path(__file__).parent / "resources" / "data" / "local_data.yaml"
 
+    # SQLite database holding the ingested local data (t_dataset/t_data) and
+    # the written-back FactGrid QID links. Ingested at startup from the YAML
+    # config above (re-ingest on file change, links preserved via row_key).
+    # Defaults to resources/data/, next to the XLSX dumps and the YAML config;
+    # in the sxrm deployment overridden via .env.factgrid-prod
+    # (~/wbforms-data/local_data.db). The DB file is the only persistence of
+    # the QID links — include it in the backup routine.
+    local_data_db: Path = Path(__file__).parent / "resources" / "data" / "local_data.db"
+
     # --- GND import (POST /gnd/import/{gnd_id} in api/gnd_import.py, via gnd2wikibase) ---
     # Entry name in gnd2wikibase's mappings/targets.yaml that provides the property
     # IDs, SPARQL templates, reference profiles and edit summary for the target

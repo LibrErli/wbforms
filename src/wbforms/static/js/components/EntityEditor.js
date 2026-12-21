@@ -3,6 +3,7 @@ import { getConfig } from "../config.js";
 import { isHttpUrl } from "../util.js";
 import { LANGUAGES, useI18n } from "../i18n.js";
 import LocalDataInfoModal from "./LocalDataInfoModal.js";
+import LocalDataEditModal from "./LocalDataEditModal.js";
 import CommitDialog from "./CommitDialog.js";
 import FieldInput from "./FieldInput.js";
 import ItemSearchInput from "./ItemSearchInput.js";
@@ -19,7 +20,7 @@ function stringifyForCompare(v) {
 
 export default {
   name: "EntityEditor",
-  components: { FieldInput, StatementListEditor, CommitDialog, ItemSearchInput, LocalDataInfoModal },
+  components: { FieldInput, StatementListEditor, CommitDialog, ItemSearchInput, LocalDataInfoModal, LocalDataEditModal },
   props: {
     schema: { default: null },
     username: { type: String, default: null },
@@ -121,6 +122,10 @@ export default {
     // available while editing (draggable, re-openable from the rail).
     const ldInfoEntry = ref(null);
     const ldInfoOpen = ref(false);
+    const ldEditEntry = ref(null);
+    const ldEditOpen = ref(false);
+    const ldEditSaving = ref(false);
+    const ldEditError = ref("");
 
     // Collapse state of the external search result cards (header stays visible).
     const searchCollapsed = reactive({ fg: false, wd: false, gnd: false, ld: false });
@@ -716,6 +721,67 @@ export default {
       ldInfoOpen.value = false;
     }
 
+    async function startEditLd(result) {
+      // Direktes Bearbeiten eines lokalen Datensatzes: Rohwerte der Zeile
+      // laden (alle Spalten inkl. leerer, unformatiert — die Suchergebnis-
+      // `fields` sind anzeigenformatiert und lassen Leerzellen weg) und das
+      // Edit-Modal mit Input-Feldern oeffnen.
+      ldEditError.value = "";
+      try {
+        const row = await apiFetch(
+          `/api/local-data/row?dataset_id=${encodeURIComponent(result.dataset_id)}` +
+            `&row_key=${encodeURIComponent(result.row_key)}`,
+        );
+        if (!row) return;
+        ldEditEntry.value = {
+          dataset_id: row.dataset_id,
+          row_key: row.row_key,
+          sourceLabel: ldSourceLabelById(result.source),
+          fields: row.fields,
+        };
+        ldEditOpen.value = true;
+      } catch (e) {
+        ldEditError.value = e.message || t("search_failed");
+      }
+    }
+
+    async function saveLdEdit(fields) {
+      const entry = ldEditEntry.value;
+      if (!entry || ldEditSaving.value) return;
+      // Nur tatsaechlich geaenderte Spalten uebertragen.
+      const changed = {};
+      for (const [k, v] of Object.entries(fields)) {
+        if ((entry.fields[k] ?? "") !== v) changed[k] = v;
+      }
+      if (!Object.keys(changed).length) {
+        ldEditOpen.value = false;
+        return;
+      }
+      ldEditSaving.value = true;
+      ldEditError.value = "";
+      try {
+        await apiFetch("/api/local-data/row", {
+          method: "PATCH",
+          body: JSON.stringify({
+            dataset_id: entry.dataset_id,
+            row_key: entry.row_key,
+            fields: changed,
+          }),
+        });
+        ldEditOpen.value = false;
+        // Ergebnisliste neu laden, damit Label/Beschreibung/QID der Zeile
+        // aktuell sind (die Zeile kann bei geaenderten Werten auch aus dem
+        // aktuellen Filter herausfallen — das ist korrekt so).
+        if (ldSearchActive.value) {
+          await searchLocalData(ldSearchQuery.value);
+        }
+      } catch (e) {
+        ldEditError.value = e.message || t("search_failed");
+      } finally {
+        ldEditSaving.value = false;
+      }
+    }
+
     function startNew() {
       clearLdInfo();
       qidInput.value = "";
@@ -734,7 +800,38 @@ export default {
       }
     }
 
+    async function linkLdEntry(qid) {
+      // QID-Rückschreibung: nach dem Speichern einer aus einem lokalen
+      // Datensatz gestarteten neuen Entität die QID in der lokalen
+      // Datenschicht (SQLite) verlinken, damit der Datensatz sofort und
+      // restart-fest QID/„Laden" zeigt. Der Kontext (dataset_id + row_key)
+      // reist seit startNewFromLd im ldInfoEntry mit.
+      const entry = ldInfoEntry.value;
+      if (!entry?.dataset_id || !entry?.row_key || !qid) return;
+      try {
+        const updated = await apiPost("/api/local-data/link", {
+          dataset_id: entry.dataset_id,
+          row_key: entry.row_key,
+          qid,
+        });
+        if (!updated) return;
+        // Offene Ergebnisliste patchen (falls noch eine offen ist) …
+        const list = ldResults[entry.dataset_id];
+        if (Array.isArray(list)) {
+          const idx = list.findIndex((r) => r.row_key === entry.row_key);
+          if (idx >= 0) list[idx] = updated;
+        }
+        // … und den Info-Modal-Kontext aktualisieren.
+        ldInfoEntry.value = { ...entry, ...updated, sourceLabel: entry.sourceLabel };
+      } catch (e) {
+        // Der Link darf den Speicher-Flow nicht brechen; die nächste Suche
+        // liest die DB ohnehin neu.
+        console.warn("Local data link write-back failed:", e);
+      }
+    }
+
     function onSaved(entity, warnings = []) {
+      const wasNew = isNew.value;
       isNew.value = false;
       applyEntity(entity);
       if (entity?.qid) {
@@ -751,6 +848,11 @@ export default {
         success.value = "";
         sitelinkWarnings.value = [];
       }, 5000);
+      // Nur beim Anlegen (nicht beim Bearbeiten eines geladenen Items) und
+      // nur wenn der Kontext aus startNewFromLd stammt (ldInfoEntry gesetzt).
+      if (wasNew && entity?.qid) {
+        linkLdEntry(entity.qid);
+      }
     }
 
     function logout() {
@@ -929,9 +1031,15 @@ export default {
       loadLd,
       searchLdAgain,
       startNewFromLd,
+      startEditLd,
+      saveLdEdit,
       openLdInfo,
       ldInfoEntry,
       ldInfoOpen,
+      ldEditEntry,
+      ldEditOpen,
+      ldEditSaving,
+      ldEditError,
       ldSources,
       ldResults,
       ldTotalHits,
@@ -1260,15 +1368,25 @@ export default {
             <p v-else-if="!ldFilteredResults.length" class="ld-search-status">{{ t('local_data_filter_no_results') }}</p>
             <ul v-else class="ld-result-list">
               <li v-for="r in ldFilteredResults" :key="r.id" class="ld-result-item">
-                <a v-if="r.qid" :href="'https://database.factgrid.de/entity/' + r.qid" target="_blank" rel="noopener noreferrer" class="ld-result-link">
-                  <span class="ld-result-label">{{ r.label }}</span>
-                  <span class="ld-result-id">({{ r.qid }})</span>
-                </a>
-                <a v-else href="#" class="ld-result-link ld-result-no-qid" @click.prevent="toggleLdDetails(r)"
-                   :title="ldExpandedId === r.id ? t('local_data_collapse') : t('local_data_expand')">
-                  <span class="ld-result-label">{{ r.label }}</span>
-                  <span class="ld-result-id">({{ r.id }})</span>
-                </a>
+                <div class="ld-result-title">
+                  <a v-if="r.qid" :href="'https://database.factgrid.de/entity/' + r.qid" target="_blank" rel="noopener noreferrer" class="ld-result-link">
+                    <span class="ld-result-label">{{ r.label }}</span>
+                    <span class="ld-result-id">({{ r.qid }})</span>
+                  </a>
+                  <a v-else href="#" class="ld-result-link ld-result-no-qid" @click.prevent="toggleLdDetails(r)"
+                     :title="ldExpandedId === r.id ? t('local_data_collapse') : t('local_data_expand')">
+                    <span class="ld-result-label">{{ r.label }}</span>
+                    <span class="ld-result-id">({{ r.id }})</span>
+                  </a>
+                  <button
+                    class="icon-btn ld-edit-btn"
+                    type="button"
+                    @click="startEditLd(r)"
+                    :title="t('local_data_edit_button')"
+                  >
+                    <icon name="pencil" :size="13" />
+                  </button>
+                </div>
                 <div class="ld-result-actions">
                   <button v-if="r.qid" class="secondary outline ld-load-btn"
                           :disabled="!selectedEntity || ldLoadingId !== null || loadLoading"
@@ -1370,6 +1488,15 @@ export default {
         :open="ldInfoOpen"
         :entry="ldInfoEntry"
         @close="ldInfoOpen = false"
+      />
+
+      <local-data-edit-modal
+        :open="ldEditOpen"
+        :entry="ldEditEntry"
+        :saving="ldEditSaving"
+        :error="ldEditError"
+        @close="ldEditOpen = false"
+        @save="saveLdEdit"
       />
     </div>
   `,

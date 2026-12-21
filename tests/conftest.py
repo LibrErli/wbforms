@@ -9,6 +9,7 @@ search: tests expect the bundled resources/data/local_data.yaml.
 """
 
 import os
+import tempfile
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -16,6 +17,10 @@ _SCHEMA = _ROOT / "src" / "wbforms" / "schema" / "ceur_graph.yaml"
 os.environ["WBFORMS_SCHEMA_PATH"] = str(_SCHEMA)
 _LOCAL_DATA = _ROOT / "src" / "wbforms" / "resources" / "data" / "local_data.yaml"
 os.environ["WBFORMS_LOCAL_DATA_CONFIG"] = str(_LOCAL_DATA)
+# Keep the SQLite local data DB out of the package resources: tests that
+# touch the local data layer must never create local_data.db next to the
+# bundled dumps.
+os.environ["WBFORMS_LOCAL_DATA_DB"] = str(Path(tempfile.mkdtemp(prefix="wbforms-test-localdata-")) / "local_data.db")
 
 # Defensive: drop any settings cached before this override took effect.
 from wbforms.settings import get_settings  # noqa: E402

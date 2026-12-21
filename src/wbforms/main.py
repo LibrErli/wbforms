@@ -8,6 +8,7 @@ import uvicorn
 from fastapi import Depends, FastAPI
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response
 from starlette.types import Scope
 
@@ -17,6 +18,7 @@ from wbforms.api.frontend import router as frontend_router
 from wbforms.api.oauth import router as oauth_router
 from wbforms.codegen import get_routers
 from wbforms.http import aclose_http_client
+from wbforms.localdata import sync_local_data
 from wbforms.settings import log_effective_settings
 
 
@@ -41,9 +43,22 @@ def _setup_logging() -> None:
 _setup_logging()
 log_effective_settings()
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
+    # Startup-Abgleich der lokalen Daten (YAML <-> SQLite): neuer/changed
+    # Quellen ingestieren bzw. re-ingestieren (QID-Links bleiben über den
+    # row_key erhalten), entfernte Quellen deaktivieren. Läuft im Threadpool,
+    # damit der Event-Loop nicht blockiert; ein Fehler darf den Start nicht
+    # verhindern — die Suche läuft dann auf dem letzten DB-Stand.
+    try:
+        summary = await run_in_threadpool(sync_local_data)
+        if any(summary[k] for k in ("ingested", "reingested", "reactivated", "deactivated")):
+            logger.info("Local data sync: %s", summary)
+    except Exception:
+        logger.exception("Local data sync failed; local data search uses the last DB state")
     yield
     # Close the shared outbound HTTP client (Gegenstellen proxies) on shutdown
     await aclose_http_client()

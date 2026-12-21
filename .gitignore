@@ -20,5 +20,9 @@ node_modules/
 
 # Misc
 ERCH*.md
+erch*.yaml
 toDo.md
 FooBar.xlsx
+
+# Local data SQLite DB (default WBFORMS_LOCAL_DATA_DB path)
+src/wbforms/resources/data/local_data.db*
