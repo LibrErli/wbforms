@@ -102,6 +102,12 @@ label {
   font-size: 1rem;
   letter-spacing: 0.01em;
   color: var(--pico-primary);
+  text-decoration: none;
+  cursor: pointer;
+}
+.app-bar-title:hover {
+  text-decoration: none;
+  color: var(--pico-primary);
 }
 .app-bar-actions {
   display: flex;

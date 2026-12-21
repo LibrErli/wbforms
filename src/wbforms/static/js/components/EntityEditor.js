@@ -885,6 +885,27 @@ export default {
       emit("logout");
     }
 
+    function goHome() {
+      // Reset all state and navigate to the root path — a full "refresh" of the app view.
+      closeFgSearch();
+      closeWdSearch();
+      closeGndSearch();
+      closeLdSearch();
+      clearLdInfo();
+      selectedEntityName.value = "";
+      qidInput.value = "";
+      qidLabel.value = "";
+      searchText.value = "";
+      loadedData.value = null;
+      isNew.value = false;
+      loadError.value = "";
+      success.value = "";
+      sitelinkWarnings.value = [];
+      Object.keys(pendingData).forEach((k) => { delete pendingData[k]; });
+      Object.keys(pendingStatements).forEach((k) => { delete pendingStatements[k]; });
+      history.pushState(null, "", "/");
+    }
+
     // --- Rail width resizing ---
     const isResizingRail = ref(false);
 
@@ -1011,6 +1032,7 @@ export default {
       startNew,
       onSaved,
       logout,
+      goHome,
       pendingStatements,
       clearSignal,
       onPendingChange,
@@ -1111,7 +1133,7 @@ export default {
   template: `
     <div class="app-shell">
       <header class="app-bar">
-        <span class="app-bar-title">{{ t('nav_title') }}</span>
+        <a class="app-bar-title" href="/" @click.prevent="goHome">{{ t('nav_title') }}</a>
         <div class="app-bar-actions">
           <select :value="locale" @change="setLocale($event.target.value)">
             <option v-for="(label, code) in LANGUAGES" :key="code" :value="code">{{ label }}</option>
