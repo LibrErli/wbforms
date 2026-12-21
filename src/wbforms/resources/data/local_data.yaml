@@ -1,0 +1,45 @@
+# Local data sources for the "Lokale Daten" search card (XLSX dumps).
+#
+# Each entry under `sources:` becomes one tab in the search card; a search is
+# always run across ALL sources in parallel and the results are grouped per
+# source. Select this file via WBFORMS_LOCAL_DATA_CONFIG in .env (default:
+# this bundled file). Set `sources: []` to disable the local data search.
+#
+# Per source:
+#   id:      unique key (used internally and as tab identifier)
+#   label:   tab title — a plain string, or a map of language codes for
+#            localized titles (the SPA picks the active locale, falling back
+#            to de/en/first entry)
+#   path:    XLSX file; relative paths resolve against THIS file's directory
+#   columns: optional column mapping — only override the keys that differ
+#            from the defaults below (defaults match the Besucherbuch dump):
+#              label:        column with the main display value
+#              id:           column with the record id (fallback display value)
+#              qid:          column with the FactGrid QID (enables "Load")
+#              gnd:          column with the GND id
+#              wikidata:     column with the Wikidata QID
+#              name_parts:   columns joined as label fallback when `label`
+#                            is empty
+#              description:  columns concatenated into the description line
+#              format_dates: convert yyyy.mm.dd fragments to dd.mm.yyyy for
+#                            display (search still matches the raw values)
+#
+# The first worksheet of each file is read; the header row defines the column
+# names. Search matches case-insensitively across all columns.
+
+sources:
+  - id: besucherbuch
+    label:
+      de: Besucherbuch
+      en: Visitor books
+    path: Besucherbuch.xlsx
+
+  # Dummy second source for testing the tabbed search card: a copy of
+  # Besucherbuch.xlsx with the content rows replaced by a few FooBar
+  # dummy records (same column layout, so no `columns` block is needed).
+  # Replace or remove this entry when a real second data file is available.
+  - id: foobar
+    label:
+      de: FooBar (Dummy)
+      en: FooBar (dummy)
+    path: FooBar.xlsx

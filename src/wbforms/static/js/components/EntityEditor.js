@@ -1,7 +1,8 @@
 import { apiFetch, apiPost } from "../api.js";
+import { getConfig } from "../config.js";
 import { isHttpUrl } from "../util.js";
 import { LANGUAGES, useI18n } from "../i18n.js";
-import BesucherbuchInfoModal from "./BesucherbuchInfoModal.js";
+import LocalDataInfoModal from "./LocalDataInfoModal.js";
 import CommitDialog from "./CommitDialog.js";
 import FieldInput from "./FieldInput.js";
 import ItemSearchInput from "./ItemSearchInput.js";
@@ -18,7 +19,7 @@ function stringifyForCompare(v) {
 
 export default {
   name: "EntityEditor",
-  components: { FieldInput, StatementListEditor, CommitDialog, ItemSearchInput, BesucherbuchInfoModal },
+  components: { FieldInput, StatementListEditor, CommitDialog, ItemSearchInput, LocalDataInfoModal },
   props: {
     schema: { default: null },
     username: { type: String, default: null },
@@ -88,37 +89,41 @@ export default {
     const gndImportingId = ref(null);
     const gndImportError = ref("");
 
-    // Besucherbuch (local XLSX dump) search state
-    const bbResults = ref([]);
-    const bbSearchLoading = ref(false);
-    const bbSearchError = ref("");
-    const bbSearchActive = ref(false);
-    const bbSearchQuery = ref("");
-    const bbTotalHits = ref(0);
-    const bbLoadingId = ref(null);
+    // Local data (XLSX sources) search state. A search always runs across ALL
+    // configured sources; results are stored per source id and the card shows
+    // one source at a time via the tab strip below the card header.
+    const ldSources = ref([]);        // [{id, labels}] from /api/config
+    const ldResults = reactive({});   // sourceId -> results array
+    const ldTotalHits = reactive({}); // sourceId -> total hits
+    const ldSearchLoading = ref(false);
+    const ldSearchError = ref("");
+    const ldSearchActive = ref(false);
+    const ldSearchQuery = ref("");
+    const ldLoadingId = ref(null);
+    const ldActiveTab = ref("");
 
-    // Client-side filter over the loaded Besucherbuch results, toggled via the
+    // Client-side filter over the active tab's results, toggled via the
     // search icon in the card header. Works in search mode as well as in the
     // "show all data" mode without another API call.
-    const bbFilter = ref("");
-    const bbFilterOpen = ref(false);
+    const ldFilter = ref("");
+    const ldFilterOpen = ref(false);
 
     // Inline detail view in the search card: id of the result whose full row
     // is expanded below its description line (one entry at a time).
-    const bbExpandedId = ref(null);
+    const ldExpandedId = ref(null);
 
-    // True while the card shows all dump records ("Besucherbuch-Daten
-    // zeigen"): the card then fills the screen height instead of the
+    // True while the card shows all dump records ("Lokale Daten zeigen"):
+    // the card then fills the screen height instead of the
     // (possibly manually resized) search height.
-    const bbShowAll = ref(false);
+    const ldShowAll = ref(false);
 
-    // Besucherbuch info modal: keeps the XLS row of a "Neu"-started entry
+    // Local data info modal: keeps the XLS row of a "Neu"-started entry
     // available while editing (draggable, re-openable from the rail).
-    const bbInfoEntry = ref(null);
-    const bbInfoOpen = ref(false);
+    const ldInfoEntry = ref(null);
+    const ldInfoOpen = ref(false);
 
     // Collapse state of the external search result cards (header stays visible).
-    const searchCollapsed = reactive({ fg: false, wd: false, gnd: false, bb: false });
+    const searchCollapsed = reactive({ fg: false, wd: false, gnd: false, ld: false });
 
     function parseFormUrl() {
       const parts = window.location.pathname.split("/").filter(Boolean);
@@ -268,13 +273,13 @@ export default {
 
     async function load() {
       if (!selectedEntity.value || !qidInput.value.trim()) return;
-      // Laden schliesst alle Suchergebnis-Listen (FactGrid + Wikidata + GND + Besucherbuch)
+      // Laden schliesst alle Suchergebnis-Listen (FactGrid + Wikidata + GND + lokale Daten)
       closeFgSearch();
       closeWdSearch();
       closeGndSearch();
-      closeBbSearch();
+      closeLdSearch();
       // Loading an existing item ends the "new entity from dump row" context.
-      clearBbInfo();
+      clearLdInfo();
       loadLoading.value = true;
       loadError.value = "";
       sitelinkWarnings.value = [];
@@ -311,9 +316,9 @@ export default {
     }
 
     async function runSearches() {
-      // Alle Suchen (FactGrid + Wikidata + GND + Besucherbuch) parallel asynchron ausloesen
-      clearBbInfo();
-      await Promise.all([searchExternal(), searchLocal(), searchGnd(), searchBesucherbuch()]);
+      // Alle Suchen (FactGrid + Wikidata + GND + lokale Daten) parallel asynchron ausloesen
+      clearLdInfo();
+      await Promise.all([searchExternal(), searchLocal(), searchGnd(), searchLocalData()]);
     }
 
     async function searchExternal(fixedQuery) {
@@ -548,70 +553,110 @@ export default {
       }
     }
 
-    async function searchBesucherbuch(fixedQuery) {
+    // --- Local data sources (tabbed "Lokale Daten" search card) ---
+
+    function ldSourceLabel(source) {
+      // Tab title for the active locale, falling back to de/en/first entry.
+      const labels = source?.labels ?? {};
+      return (
+        labels[locale.value] ||
+        labels.de ||
+        labels.en ||
+        Object.values(labels)[0] ||
+        source?.id ||
+        ""
+      );
+    }
+
+    function ldSourceLabelById(id) {
+      return ldSourceLabel(ldSources.value.find((s) => s.id === id));
+    }
+
+    const ldActiveResults = computed(() => ldResults[ldActiveTab.value] ?? []);
+
+    const ldAnyResults = computed(() =>
+      Object.values(ldResults).some((r) => r.length > 0),
+    );
+
+    async function searchLocalData(fixedQuery) {
       // Priorität: fester Query (Reload) > searchText (aus dem search-wrap) > qidLabel > qidInput.
       // Ein explizit übergebener (auch leerer) String gilt als fester Query:
-      // leer bedeutet "alle Daten des lokalen Files ohne Suchfilter listen".
+      // leer bedeutet "alle Daten aller lokalen Files ohne Suchfilter listen".
       const isFixed = typeof fixedQuery === "string";
       const query = isFixed
         ? fixedQuery.trim()
         : searchText.value.trim() || qidLabel.value.trim() || qidInput.value.trim();
       if (!isFixed && !query) return;
 
-      bbSearchQuery.value = query;
-      bbSearchActive.value = true;
-      bbShowAll.value = isFixed && !query;
-      searchCollapsed.bb = false;
-      bbSearchLoading.value = true;
-      bbSearchError.value = "";
-      bbResults.value = [];
-      bbFilter.value = "";
-      bbExpandedId.value = null;
+      ldSearchQuery.value = query;
+      ldSearchActive.value = true;
+      ldShowAll.value = isFixed && !query;
+      searchCollapsed.ld = false;
+      ldSearchLoading.value = true;
+      ldSearchError.value = "";
+      Object.keys(ldResults).forEach((k) => { delete ldResults[k]; });
+      Object.keys(ldTotalHits).forEach((k) => { delete ldTotalHits[k]; });
+      ldFilter.value = "";
+      ldExpandedId.value = null;
       try {
+        // One request searches ALL sources; the response is grouped per source.
         const data = await apiFetch(
           query
-            ? `/api/besucherbuch-search?q=${encodeURIComponent(query)}&limit=50`
-            : `/api/besucherbuch-search?limit=500`,
+            ? `/api/local-data-search?q=${encodeURIComponent(query)}&limit=50`
+            : `/api/local-data-search?limit=500`,
         );
-        bbResults.value = data.results || [];
-        bbTotalHits.value = data.totalhits ?? 0;
+        for (const s of data.sources ?? []) {
+          ldResults[s.id] = s.results ?? [];
+          ldTotalHits[s.id] = s.totalhits ?? 0;
+        }
+        // Keep the current tab if it still exists, else switch to the first.
+        const ids = (data.sources ?? []).map((s) => s.id);
+        if (!ids.includes(ldActiveTab.value)) {
+          ldActiveTab.value = ids[0] ?? ldSources.value[0]?.id ?? "";
+        }
       } catch (e) {
-        bbSearchError.value = e.message || t("search_failed");
-        bbResults.value = [];
+        ldSearchError.value = e.message || t("search_failed");
       } finally {
-        bbSearchLoading.value = false;
+        ldSearchLoading.value = false;
       }
     }
 
-    function closeBbSearch() {
-      bbSearchActive.value = false;
-      bbShowAll.value = false;
-      bbResults.value = [];
-      bbSearchError.value = "";
-      bbSearchQuery.value = "";
-      bbTotalHits.value = 0;
-      bbFilter.value = "";
-      bbFilterOpen.value = false;
-      bbExpandedId.value = null;
+    function closeLdSearch() {
+      ldSearchActive.value = false;
+      ldShowAll.value = false;
+      Object.keys(ldResults).forEach((k) => { delete ldResults[k]; });
+      Object.keys(ldTotalHits).forEach((k) => { delete ldTotalHits[k]; });
+      ldSearchError.value = "";
+      ldSearchQuery.value = "";
+      ldFilter.value = "";
+      ldFilterOpen.value = false;
+      ldExpandedId.value = null;
     }
 
-    function showAllBesucherbuch() {
-      // Button "Besucherbuch-Daten zeigen": schliesst die anderen Such-Cards
-      // (FactGrid/Wikidata/GND), oeffnet nur die Besucherbuch-Card und listet
-      // alle Eintraege des lokalen Files ohne Suchfilter.
-      clearBbInfo();
+    function showAllLocalData() {
+      // Button "Lokale Daten zeigen": schliesst die anderen Such-Cards
+      // (FactGrid/Wikidata/GND), oeffnet nur die Lokale-Daten-Card und listet
+      // alle Eintraege aller lokalen Files ohne Suchfilter.
+      clearLdInfo();
       closeFgSearch();
       closeWdSearch();
       closeGndSearch();
-      searchBesucherbuch("");
+      searchLocalData("");
     }
 
-    // Results after applying the client-side filter (case-insensitive
-    // substring match across label, ids and all field values of the row).
-    const bbFilteredResults = computed(() => {
-      const needle = bbFilter.value.trim().toLowerCase();
-      if (!needle) return bbResults.value;
-      return bbResults.value.filter((r) =>
+    function selectLdTab(id) {
+      ldActiveTab.value = id;
+      ldExpandedId.value = null;
+      ldFilter.value = "";
+    }
+
+    // Results of the active tab after applying the client-side filter
+    // (case-insensitive substring match across label, ids and all field
+    // values of the row).
+    const ldFilteredResults = computed(() => {
+      const needle = ldFilter.value.trim().toLowerCase();
+      if (!needle) return ldActiveResults.value;
+      return ldActiveResults.value.filter((r) =>
         [r.label, r.description, r.id, r.qid, r.gnd, r.wikidata,
           ...Object.values(r.fields ?? {})]
           .filter(Boolean)
@@ -619,60 +664,60 @@ export default {
       );
     });
 
-    function toggleBbDetails(result) {
+    function toggleLdDetails(result) {
       // Chevron rechts der Description-Zeile: klappt die vollen Felddaten
       // des Eintrags direkt in der Search-Card auf (erneut klicken schliesst).
-      bbExpandedId.value = bbExpandedId.value === result.id ? null : result.id;
+      ldExpandedId.value = ldExpandedId.value === result.id ? null : result.id;
     }
 
-    async function loadBb(result) {
-      if (bbLoadingId.value || loadLoading.value) return;
-      bbLoadingId.value = result.id;
+    async function loadLd(result) {
+      if (ldLoadingId.value || loadLoading.value) return;
+      ldLoadingId.value = result.id;
       try {
         qidInput.value = result.qid;
         await load();
       } finally {
-        bbLoadingId.value = null;
+        ldLoadingId.value = null;
       }
     }
 
-    function searchBbAgain(result) {
+    function searchLdAgain(result) {
       // Ein Treffer ohne FactGrid_QID: das Label als neuen Sucheinstieg
-      // verwenden — loest erneut Suchen in FactGrid/Wikidata/GND und im
-      // lokalen Datendump aus.
+      // verwenden — loest erneut Suchen in FactGrid/Wikidata/GND und in
+      // allen lokalen Daten aus.
       const term = (result.label || "").trim();
       if (!term) return;
       searchText.value = term;
       runSearches();
     }
 
-    function startNewFromBb(result) {
+    function startNewFromLd(result) {
       // "Neu" auf einem Dump-Eintrag ohne FactGrid_QID: neue Entitaet starten
       // und die XLS-Zeile waehrend der Bearbeitung im verschiebbaren Info-Modal
       // bereithalten.
       closeFgSearch();
       closeWdSearch();
       closeGndSearch();
-      closeBbSearch();
+      closeLdSearch();
       startNew();
-      bbInfoEntry.value = result;
-      bbInfoOpen.value = true;
+      ldInfoEntry.value = { ...result, sourceLabel: ldSourceLabelById(result.source) };
+      ldInfoOpen.value = true;
     }
 
-    function openBbInfo() {
-      if (bbInfoEntry.value) bbInfoOpen.value = true;
+    function openLdInfo() {
+      if (ldInfoEntry.value) ldInfoOpen.value = true;
     }
 
-    function clearBbInfo() {
+    function clearLdInfo() {
       // Der Rail-Button "Daten zu … zeigen" und das Info-Modal gehoeren zum
       // Dump-Eintrag eines mit "Neu" gestarteten Datensatzes; eine neue
       // Suche, "Neu" oder "Lokale Daten zeigen" beendet diesen Kontext.
-      bbInfoEntry.value = null;
-      bbInfoOpen.value = false;
+      ldInfoEntry.value = null;
+      ldInfoOpen.value = false;
     }
 
     function startNew() {
-      clearBbInfo();
+      clearLdInfo();
       qidInput.value = "";
       isNew.value = true;
       resetForm();
@@ -787,6 +832,15 @@ export default {
     }
 
     onMounted(async () => {
+      // Tab titles for the local data card come from the public config.
+      getConfig()
+        .then((cfg) => {
+          ldSources.value = cfg?.local_data_sources ?? [];
+          if (!ldActiveTab.value && ldSources.value.length) {
+            ldActiveTab.value = ldSources.value[0].id;
+          }
+        })
+        .catch(() => { /* keep the card usable without tab titles */ });
       const parsed = parseFormUrl();
       if (!parsed?.entitySlug) return;
       const match = entities.value.find(
@@ -867,28 +921,34 @@ export default {
       gndImportingId,
       gndImportError,
       importGnd,
-      searchBesucherbuch,
-      showAllBesucherbuch,
-      closeBbSearch,
-      loadBb,
-      searchBbAgain,
-      startNewFromBb,
-      openBbInfo,
-      bbInfoEntry,
-      bbInfoOpen,
-      bbResults,
-      bbSearchLoading,
-      bbSearchError,
-      bbSearchActive,
-      bbSearchQuery,
-      bbTotalHits,
-      bbLoadingId,
-      bbFilter,
-      bbFilterOpen,
-      bbFilteredResults,
-      bbExpandedId,
-      toggleBbDetails,
-      bbShowAll,
+      searchLocalData,
+      showAllLocalData,
+      closeLdSearch,
+      selectLdTab,
+      ldSourceLabel,
+      loadLd,
+      searchLdAgain,
+      startNewFromLd,
+      openLdInfo,
+      ldInfoEntry,
+      ldInfoOpen,
+      ldSources,
+      ldResults,
+      ldTotalHits,
+      ldActiveResults,
+      ldAnyResults,
+      ldActiveTab,
+      ldSearchLoading,
+      ldSearchError,
+      ldSearchActive,
+      ldSearchQuery,
+      ldLoadingId,
+      ldFilter,
+      ldFilterOpen,
+      ldFilteredResults,
+      ldExpandedId,
+      toggleLdDetails,
+      ldShowAll,
       isHttpUrl,
       closeWdSearch,
       loadMoreWd,
@@ -969,12 +1029,12 @@ export default {
             {{ t('entity_new_button') }}
           </button>
 
-          <button v-if="bbInfoEntry" class="secondary outline" @click="openBbInfo">
-            {{ t('besucherbuch_info_open', { query: bbInfoEntry.label }) }}
+          <button v-if="ldInfoEntry" class="secondary outline" @click="openLdInfo">
+            {{ t('local_data_info_open', { query: ldInfoEntry.label }) }}
           </button>
 
-          <button class="secondary outline" @click="showAllBesucherbuch">
-            {{ t('besucherbuch_show_all') }}
+          <button class="secondary outline" @click="showAllLocalData" :disabled="!ldSources.length">
+            {{ t('local_data_show_all') }}
           </button>
 
           <button class="secondary outline" @click="runSearches">
@@ -1147,83 +1207,99 @@ export default {
           <div v-if="!searchCollapsed.gnd" class="search-resize-handle" :class="{ dragging: resizingSearch === 'gnd' }" @mousedown="startSearchResize($event, 'gnd')"></div>
           </div>
 
-          <div v-if="bbSearchActive" class="search-card-wrap">
-          <div class="card bb-search-results" :class="{ collapsed: searchCollapsed.bb, 'full-height': bbShowAll }">
-            <div class="bb-search-header">
-              <h3>{{ bbSearchQuery ? t('besucherbuch_search_results_heading', { query: bbSearchQuery }) : t('besucherbuch_all_heading') }}</h3>
+          <div v-if="ldSearchActive" class="search-card-wrap">
+          <div class="card ld-search-results" :class="{ collapsed: searchCollapsed.ld, 'full-height': ldShowAll }">
+            <div class="ld-search-header">
+              <h3>{{ ldSearchQuery ? t('local_data_search_results_heading', { query: ldSearchQuery }) : t('local_data_all_heading') }}</h3>
               <span class="search-header-actions">
-                <button class="icon-btn" @click="bbFilterOpen = !bbFilterOpen" :title="t('besucherbuch_filter_toggle')">
+                <button class="icon-btn" @click="ldFilterOpen = !ldFilterOpen" :title="t('local_data_filter_toggle')">
                   <icon name="search" :size="14" />
                 </button>
-                <button class="icon-btn" @click="searchBesucherbuch(bbSearchQuery)" :title="t('search_reload')">
+                <button class="icon-btn" @click="searchLocalData(ldSearchQuery)" :title="t('search_reload')">
                   <icon name="reload" :size="14" />
                 </button>
-                <button class="icon-btn search-collapse-btn" @click="searchCollapsed.bb = !searchCollapsed.bb" :title="searchCollapsed.bb ? t('panel_expand') : t('panel_collapse')">
-                  <icon name="chevron" :size="14" :class="{ 'chevron-up': !searchCollapsed.bb }" />
+                <button class="icon-btn search-collapse-btn" @click="searchCollapsed.ld = !searchCollapsed.ld" :title="searchCollapsed.ld ? t('panel_expand') : t('panel_collapse')">
+                  <icon name="chevron" :size="14" :class="{ 'chevron-up': !searchCollapsed.ld }" />
                 </button>
-                <button class="icon-btn" @click="closeBbSearch" :title="t('search_cancel')">
+                <button class="icon-btn" @click="closeLdSearch" :title="t('search_cancel')">
                   <icon name="x" />
                 </button>
               </span>
             </div>
-            <div v-if="bbFilterOpen" class="bb-filter-row">
+            <div v-if="ldSources.length" class="ld-tabs" role="tablist">
+              <button
+                v-for="s in ldSources"
+                :key="s.id"
+                type="button"
+                role="tab"
+                class="ld-tab"
+                :class="{ active: ldActiveTab === s.id }"
+                :aria-selected="ldActiveTab === s.id"
+                @click="selectLdTab(s.id)"
+              >
+                {{ ldSourceLabel(s) }}
+                <span v-if="ldTotalHits[s.id] != null" class="ld-tab-count">{{ ldTotalHits[s.id] }}</span>
+              </button>
+            </div>
+            <div v-if="ldFilterOpen" class="ld-filter-row">
               <input
-                v-model="bbFilter"
+                v-model="ldFilter"
                 type="text"
-                class="bb-filter-input"
-                :placeholder="t('besucherbuch_filter_placeholder')"
+                class="ld-filter-input"
+                :placeholder="t('local_data_filter_placeholder')"
               />
-              <button v-if="bbFilter" class="icon-btn" type="button" @click="bbFilter = ''" :title="t('search_cancel')">
+              <button v-if="ldFilter" class="icon-btn" type="button" @click="ldFilter = ''" :title="t('search_cancel')">
                 <icon name="x" :size="14" />
               </button>
             </div>
             <div class="search-body">
-            <p v-if="bbSearchLoading" class="bb-search-status">{{ t('besucherbuch_search_loading') }}</p>
-            <p v-else-if="bbSearchError" class="bb-search-status error">{{ bbSearchError }}</p>
-            <p v-else-if="!bbResults.length" class="bb-search-status">{{ t('besucherbuch_search_no_results') }}</p>
-            <p v-else-if="!bbFilteredResults.length" class="bb-search-status">{{ t('besucherbuch_filter_no_results') }}</p>
-            <ul v-else class="bb-result-list">
-              <li v-for="r in bbFilteredResults" :key="r.id" class="bb-result-item">
-                <a v-if="r.qid" :href="'https://database.factgrid.de/entity/' + r.qid" target="_blank" rel="noopener noreferrer" class="bb-result-link">
-                  <span class="bb-result-label">{{ r.label }}</span>
-                  <span class="bb-result-id">({{ r.qid }})</span>
+            <p v-if="ldSearchLoading" class="ld-search-status">{{ t('local_data_search_loading') }}</p>
+            <p v-else-if="ldSearchError" class="ld-search-status error">{{ ldSearchError }}</p>
+            <p v-else-if="!ldAnyResults" class="ld-search-status">{{ t('local_data_search_no_results') }}</p>
+            <p v-else-if="!ldActiveResults.length" class="ld-search-status">{{ t('local_data_source_no_results') }}</p>
+            <p v-else-if="!ldFilteredResults.length" class="ld-search-status">{{ t('local_data_filter_no_results') }}</p>
+            <ul v-else class="ld-result-list">
+              <li v-for="r in ldFilteredResults" :key="r.id" class="ld-result-item">
+                <a v-if="r.qid" :href="'https://database.factgrid.de/entity/' + r.qid" target="_blank" rel="noopener noreferrer" class="ld-result-link">
+                  <span class="ld-result-label">{{ r.label }}</span>
+                  <span class="ld-result-id">({{ r.qid }})</span>
                 </a>
-                <a v-else href="#" class="bb-result-link bb-result-no-qid" @click.prevent="toggleBbDetails(r)"
-                   :title="bbExpandedId === r.id ? t('besucherbuch_collapse') : t('besucherbuch_expand')">
-                  <span class="bb-result-label">{{ r.label }}</span>
-                  <span class="bb-result-id">({{ r.id }})</span>
+                <a v-else href="#" class="ld-result-link ld-result-no-qid" @click.prevent="toggleLdDetails(r)"
+                   :title="ldExpandedId === r.id ? t('local_data_collapse') : t('local_data_expand')">
+                  <span class="ld-result-label">{{ r.label }}</span>
+                  <span class="ld-result-id">({{ r.id }})</span>
                 </a>
-                <div class="bb-result-actions">
-                  <button v-if="r.qid" class="secondary outline bb-load-btn"
-                          :disabled="!selectedEntity || bbLoadingId !== null || loadLoading"
-                          @click="loadBb(r)">
-                    {{ bbLoadingId === r.id ? t("factgrid_loading_item") : t("entity_load_button") }}
+                <div class="ld-result-actions">
+                  <button v-if="r.qid" class="secondary outline ld-load-btn"
+                          :disabled="!selectedEntity || ldLoadingId !== null || loadLoading"
+                          @click="loadLd(r)">
+                    {{ ldLoadingId === r.id ? t("factgrid_loading_item") : t("entity_load_button") }}
                   </button>
                   <template v-else>
-                    <button class="secondary outline bb-search-btn"
-                            @click="searchBbAgain(r)">
+                    <button class="secondary outline ld-search-btn"
+                            @click="searchLdAgain(r)">
                       {{ t("entity_search_external") }}
                     </button>
-                    <button class="secondary outline bb-new-btn"
+                    <button class="secondary outline ld-new-btn"
                             :disabled="!selectedEntity"
-                            @click="startNewFromBb(r)">
+                            @click="startNewFromLd(r)">
                       {{ t("entity_new_button") }}
                     </button>
                   </template>
                 </div>
-                <div class="bb-result-desc-row">
-                  <span v-if="r.description" class="bb-result-desc">{{ r.description }}</span>
+                <div class="ld-result-desc-row">
+                  <span v-if="r.description" class="ld-result-desc">{{ r.description }}</span>
                   <button
-                    class="icon-btn bb-details-toggle"
+                    class="icon-btn ld-details-toggle"
                     type="button"
-                    @click="toggleBbDetails(r)"
-                    :title="bbExpandedId === r.id ? t('besucherbuch_collapse') : t('besucherbuch_expand')"
+                    @click="toggleLdDetails(r)"
+                    :title="ldExpandedId === r.id ? t('local_data_collapse') : t('local_data_expand')"
                   >
-                    <icon name="chevron" :size="14" :class="{ 'chevron-up': bbExpandedId === r.id }" />
+                    <icon name="chevron" :size="14" :class="{ 'chevron-up': ldExpandedId === r.id }" />
                   </button>
                 </div>
-                <div v-if="bbExpandedId === r.id" class="bb-result-details">
-                  <dl class="bb-result-details-fields">
+                <div v-if="ldExpandedId === r.id" class="ld-result-details">
+                  <dl class="ld-result-details-fields">
                     <template v-for="(v, k) in r.fields" :key="k">
                       <dt>{{ k }}</dt>
                       <dd>
@@ -1235,15 +1311,15 @@ export default {
                 </div>
               </li>
             </ul>
-            <div v-if="bbResults.length" class="bb-search-footer">
-              <span class="bb-search-count">{{ t('besucherbuch_search_count', { shown: bbFilteredResults.length, total: bbTotalHits }) }}</span>
+            <div v-if="ldActiveResults.length" class="ld-search-footer">
+              <span class="ld-search-count">{{ t('local_data_search_count', { shown: ldFilteredResults.length, total: ldTotalHits[ldActiveTab] ?? 0 }) }}</span>
             </div>
             </div>
           </div>
-          <div v-if="!searchCollapsed.bb && !bbShowAll" class="search-resize-handle" :class="{ dragging: resizingSearch === 'bb' }" @mousedown="startSearchResize($event, 'bb')"></div>
+          <div v-if="!searchCollapsed.ld && !ldShowAll" class="search-resize-handle" :class="{ dragging: resizingSearch === 'ld' }" @mousedown="startSearchResize($event, 'ld')"></div>
           </div>
 
-          <template v-if="selectedEntity && (isNew || loadedData) && !fgSearchActive && !wdSearchActive && !gndSearchActive && !bbSearchActive">
+          <template v-if="selectedEntity && (isNew || loadedData) && !fgSearchActive && !wdSearchActive && !gndSearchActive && !ldSearchActive">
             <h3>{{ isNew ? t('entity_new_heading', { name: getEntityLabel(selectedEntity) }) : t('entity_loaded_heading', { name: getEntityLabel(selectedEntity), qid: loadedQid }) }}</h3>
 
             <div v-if="simpleFields.length" class="card">
@@ -1290,10 +1366,10 @@ export default {
         @saved="onSaved"
       />
 
-      <besucherbuch-info-modal
-        :open="bbInfoOpen"
-        :entry="bbInfoEntry"
-        @close="bbInfoOpen = false"
+      <local-data-info-modal
+        :open="ldInfoOpen"
+        :entry="ldInfoEntry"
+        @close="ldInfoOpen = false"
       />
     </div>
   `,

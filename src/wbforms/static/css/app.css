@@ -725,7 +725,7 @@ dialog article { max-width: 760px; }
   width: 100%;
 }
 
-/* ----- External search results (Wikidata + FactGrid + GND + Besucherbuch) ---- */
+/* ----- External search results (Wikidata + FactGrid + GND + local data) ---- */
 
 /* Header action buttons (collapse + close) grouped on the right */
 .search-header-actions {
@@ -735,20 +735,20 @@ dialog article { max-width: 760px; }
   flex: 0 0 auto;
 }
 /* Chevron points up while expanded (click collapses), down while collapsed —
-   same pattern as the Besucherbuch info modal. */
+   same pattern as the local data info modal. */
 .search-collapse-btn svg.chevron-up {
   transform: rotate(180deg);
 }
 /* Collapsed card: only the header stays visible, no scroll area */
 .wd-search-results.collapsed, .fg-search-results.collapsed,
-.gnd-search-results.collapsed, .bb-search-results.collapsed {
+.gnd-search-results.collapsed, .ld-search-results.collapsed {
   max-height: none;
   overflow: visible;
 }
 .wd-search-results.collapsed > :not(.wd-search-header),
 .fg-search-results.collapsed > :not(.fg-search-header),
 .gnd-search-results.collapsed > :not(.gnd-search-header),
-.bb-search-results.collapsed > :not(.bb-search-header) {
+.ld-search-results.collapsed > :not(.ld-search-header):not(.ld-tabs) {
   display: none;
 }
 
@@ -758,18 +758,18 @@ dialog article { max-width: 760px; }
   position: relative;
   margin-bottom: 1rem;
 }
-.wd-search-results, .fg-search-results, .gnd-search-results, .bb-search-results {
+.wd-search-results, .fg-search-results, .gnd-search-results, .ld-search-results {
   display: flex;
   flex-direction: column;
   max-height: var(--search-h, 40vh);
   overflow: hidden;
 }
-/* "Besucherbuch-Daten zeigen" (all records): the card fills the available
+/* "Lokale Daten zeigen" (all records): the card fills the available
    screen height below the app bar, overriding the search default and any
    manually resized --search-h. The subtraction accounts for the editor
    paddings, the card wrap margin and the page footer (logos/impressum) so
    the whole page still fits without a scrollbar. */
-.bb-search-results.full-height {
+.ld-search-results.full-height {
   max-height: calc(100vh - var(--app-bar-h) - 8rem);
 }
 /* Only the body scrolls; the header stays fixed at the top of the card. */
@@ -796,30 +796,30 @@ dialog article { max-width: 760px; }
   background: var(--primary);
   opacity: 0.25;
 }
-.wd-search-header, .fg-search-header, .gnd-search-header, .bb-search-header {
+.wd-search-header, .fg-search-header, .gnd-search-header, .ld-search-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   flex-shrink: 0;
 }
-.wd-search-header h3, .fg-search-header h3, .gnd-search-header h3, .bb-search-header h3 {
+.wd-search-header h3, .fg-search-header h3, .gnd-search-header h3, .ld-search-header h3 {
   margin: 0;
   font-size: 1.05rem;
 }
-.wd-search-status, .fg-search-status, .gnd-search-status, .bb-search-status {
+.wd-search-status, .fg-search-status, .gnd-search-status, .ld-search-status {
   color: var(--muted-color);
   margin: 0.5rem 0 0;
 }
-.wd-search-status.error, .fg-search-status.error, .gnd-search-status.error, .bb-search-status.error {
+.wd-search-status.error, .fg-search-status.error, .gnd-search-status.error, .ld-search-status.error {
   color: var(--del-color);
 }
-.wd-result-list, .fg-result-list, .gnd-result-list, .bb-result-list {
+.wd-result-list, .fg-result-list, .gnd-result-list, .ld-result-list {
   list-style: none;
   margin: 0.5rem 0 0;
   padding: 0;
 }
-.wd-result-item, .fg-result-item, .gnd-result-item, .bb-result-item {
+.wd-result-item, .fg-result-item, .gnd-result-item, .ld-result-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
@@ -830,10 +830,10 @@ dialog article { max-width: 760px; }
   padding: 0.45rem 0.25rem;
   border-bottom: 1px solid var(--muted-border-color);
 }
-.wd-result-item:last-child, .fg-result-item:last-child, .gnd-result-item:last-child, .bb-result-item:last-child {
+.wd-result-item:last-child, .fg-result-item:last-child, .gnd-result-item:last-child, .ld-result-item:last-child {
   border-bottom: none;
 }
-.wd-result-link, .fg-result-link, .gnd-result-link, .bb-result-link {
+.wd-result-link, .fg-result-link, .gnd-result-link, .ld-result-link {
   grid-area: link;
   min-width: 0;
   display: inline-flex;
@@ -841,17 +841,17 @@ dialog article { max-width: 760px; }
   gap: 0.4rem;
   text-decoration: none;
 }
-.wd-result-link:hover, .fg-result-link:hover, .gnd-result-link:hover, .bb-result-link:hover {
+.wd-result-link:hover, .fg-result-link:hover, .gnd-result-link:hover, .ld-result-link:hover {
   text-decoration: underline;
 }
-.wd-result-label, .fg-result-label, .gnd-result-label, .bb-result-label {
+.wd-result-label, .fg-result-label, .gnd-result-label, .ld-result-label {
   font-weight: 500;
 }
-.wd-result-id, .fg-result-id, .gnd-result-id, .bb-result-id {
+.wd-result-id, .fg-result-id, .gnd-result-id, .ld-result-id {
   font-size: 0.8em;
   color: var(--muted-color);
 }
-.wd-result-desc, .fg-result-desc, .gnd-result-desc, .bb-result-desc {
+.wd-result-desc, .fg-result-desc, .gnd-result-desc, .ld-result-desc {
   grid-area: desc;
   display: block;
   font-size: 0.85em;
@@ -866,7 +866,7 @@ dialog article { max-width: 760px; }
   font-size: 0.85em;
   white-space: nowrap;
 }
-.wd-search-footer, .fg-search-footer, .gnd-search-footer, .bb-search-footer {
+.wd-search-footer, .fg-search-footer, .gnd-search-footer, .ld-search-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -875,29 +875,29 @@ dialog article { max-width: 760px; }
   padding-top: 0.5rem;
   border-top: 1px solid var(--muted-border-color);
 }
-.wd-search-count, .fg-search-count, .gnd-search-count, .bb-search-count {
+.wd-search-count, .fg-search-count, .gnd-search-count, .ld-search-count {
   font-size: 0.82em;
   color: var(--muted-color);
 }
 
-/* Besucherbuch results: stacked action buttons (Load, or Search + New) */
-.bb-result-actions {
+/* local data results: stacked action buttons (Load, or Search + New) */
+.ld-result-actions {
   grid-area: button;
   justify-self: end;
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
 }
-.bb-result-actions button {
+.ld-result-actions button {
   margin: 0;
   padding: 0.2rem 0.6rem;
   font-size: 0.85em;
   white-space: nowrap;
 }
 
-/* Client-side filter row in the Besucherbuch search card, toggled via the
+/* Client-side filter row in the local data search card, toggled via the
    search icon in the card header. */
-.bb-filter-row {
+.ld-filter-row {
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -905,7 +905,7 @@ dialog article { max-width: 760px; }
   color: var(--muted-color);
   flex-shrink: 0;
 }
-.bb-filter-input {
+.ld-filter-input {
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -913,9 +913,56 @@ dialog article { max-width: 760px; }
   font-size: 0.9em;
 }
 
-/* Draggable Besucherbuch info modal: floats above the form while editing,
+/* Tab strip below the header of the local data search card: one tab per
+   configured XLSX source. The active tab's result list is shown; the badge
+   carries the hit count. */
+.ld-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.45rem 0.75rem 0;
+  border-bottom: 1px solid var(--muted-border-color);
+  flex-shrink: 0;
+}
+.ld-tab {
+  width: auto;
+  margin: 0;
+  padding: 0.2rem 0.7rem;
+  font-size: 0.85em;
+  background: transparent;
+  border: 1px solid var(--muted-border-color);
+  border-bottom: none;
+  border-radius: var(--border-radius) var(--border-radius) 0 0;
+  color: var(--muted-color);
+  cursor: pointer;
+}
+.ld-tab:hover {
+  color: var(--primary);
+  border-color: var(--primary);
+}
+.ld-tab.active {
+  background: var(--card-background-color);
+  color: var(--primary);
+  font-weight: 600;
+  border-color: var(--primary);
+}
+.ld-tab-count {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0 0.4rem;
+  font-size: 0.85em;
+  font-weight: normal;
+  border-radius: 999px;
+  background: var(--muted-border-color);
+  color: var(--card-background-color);
+}
+.ld-tab.active .ld-tab-count {
+  background: var(--primary);
+}
+
+/* Draggable local data info modal: floats above the form while editing,
    moved by dragging its header; does not block interaction with the page. */
-.bb-info-modal {
+.ld-info-modal {
   position: fixed;
   z-index: 1000;
   width: 420px;
@@ -928,7 +975,7 @@ dialog article { max-width: 760px; }
   border-radius: var(--border-radius);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
 }
-.bb-info-modal-header {
+.ld-info-modal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -938,92 +985,103 @@ dialog article { max-width: 760px; }
   cursor: move;
   user-select: none;
 }
-.bb-info-modal-id {
+.ld-info-modal-id {
   font-size: 0.8em;
   font-weight: normal;
   color: var(--muted-color);
 }
-.bb-info-modal-actions {
+.ld-info-modal-source {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.45rem;
+  font-size: 0.72em;
+  font-weight: normal;
+  border: 1px solid var(--muted-border-color);
+  border-radius: 999px;
+  color: var(--muted-color);
+  vertical-align: middle;
+}
+.ld-info-modal-actions {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
   flex: 0 0 auto;
 }
-.bb-collapse-btn svg {
+.ld-collapse-btn svg {
   transition: transform 0.15s ease;
 }
 /* chevron points up while expanded (click collapses), down while collapsed */
-.bb-collapse-btn svg.chevron-up {
+.ld-collapse-btn svg.chevron-up {
   transform: rotate(180deg);
 }
-.bb-info-modal-body {
+.ld-info-modal-body {
   overflow-y: auto;
   padding: 0.5rem 0.75rem;
 }
-.bb-info-modal-fields,
-.bb-result-details-fields {
+.ld-info-modal-fields,
+.ld-result-details-fields {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 0.25rem 0.75rem;
   margin: 0;
   font-size: 0.85em;
 }
-.bb-info-modal-fields dt,
-.bb-result-details-fields dt {
+.ld-info-modal-fields dt,
+.ld-result-details-fields dt {
   font-weight: 600;
   color: var(--muted-color);
 }
-.bb-info-modal-fields dd,
-.bb-result-details-fields dd {
+.ld-info-modal-fields dd,
+.ld-result-details-fields dd {
   margin: 0;
   display: flex;
   align-items: baseline;
   gap: 0.35rem;
 }
-.bb-info-value {
+.ld-info-value {
   flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.bb-copy-btn {
+.ld-copy-btn {
   width: 20px;
   height: 20px;
   align-self: center;
 }
 
-/* Inline detail view in the Besucherbuch search card: a chevron button right
+/* Inline detail view in the local data search card: a chevron button right
    of the description line expands the full row directly below the result
    item (chevron points down while collapsed, up while expanded). */
-.bb-result-desc-row {
+.ld-result-desc-row {
   grid-area: desc;
 }
 /* Description stays inline so the chevron button flows directly after the
    text instead of being pushed to the right edge. */
-.bb-result-desc-row .bb-result-desc {
+.ld-result-desc-row .ld-result-desc {
   display: inline;
 }
-.bb-details-toggle {
+.ld-details-toggle {
   vertical-align: middle;
   margin-left: 0.35rem;
 }
-.bb-details-toggle svg {
+.ld-details-toggle svg {
   transition: transform 0.15s ease;
 }
-.bb-details-toggle svg.chevron-up {
+.ld-details-toggle svg.chevron-up {
   transform: rotate(180deg);
 }
-.bb-result-details {
+.ld-result-details {
   grid-column: 1 / -1;
   padding: 0.35rem 0.25rem 0.5rem;
 }
-.bb-result-details-fields dd {
+.ld-result-details-fields dd {
   overflow-wrap: anywhere;
 }
 
 /* Entries without FactGrid_QID keep the normal text colour (black) so they
    are visually distinct from entries already linked in FactGrid, while the
    label stays clickable to toggle the inline details (hover underline). */
-.bb-result-link.bb-result-no-qid {
+.ld-result-link.ld-result-no-qid {
   color: inherit;
 }
 
@@ -1031,22 +1089,22 @@ dialog article { max-width: 760px; }
    se (bottom-right): left/top edges stay fixed.
    sw (bottom-left): right/top edges stay fixed — reachable even when the
    modal sits at the right screen edge. */
-.bb-resize-handle {
+.ld-resize-handle {
   position: absolute;
   bottom: 0;
   width: 18px;
   height: 18px;
   touch-action: none;
 }
-.bb-resize-se {
+.ld-resize-se {
   right: 0;
   cursor: nwse-resize;
 }
-.bb-resize-sw {
+.ld-resize-sw {
   left: 0;
   cursor: nesw-resize;
 }
-.bb-resize-handle::after {
+.ld-resize-handle::after {
   content: "";
   position: absolute;
   bottom: 3px;
@@ -1054,17 +1112,17 @@ dialog article { max-width: 760px; }
   height: 9px;
   border-bottom: 2px solid var(--muted-border-color);
 }
-.bb-resize-se::after {
+.ld-resize-se::after {
   right: 3px;
   border-right: 2px solid var(--muted-border-color);
   border-bottom-right-radius: 3px;
 }
-.bb-resize-sw::after {
+.ld-resize-sw::after {
   left: 3px;
   border-left: 2px solid var(--muted-border-color);
   border-bottom-left-radius: 3px;
 }
-.bb-resize-handle:hover::after {
+.ld-resize-handle:hover::after {
   border-color: var(--primary);
 }
 
@@ -1072,28 +1130,28 @@ dialog article { max-width: 760px; }
    modal can be widened/narrowed by dragging its side (ew-resize) — the left
    edge moves, the right edge stays fixed (and vice versa). They stop short
    of the header (drag area) and the bottom corner handles. */
-.bb-resize-e,
-.bb-resize-w {
+.ld-resize-e,
+.ld-resize-w {
   top: 44px;
   bottom: 22px;
   width: 8px;
   height: auto;
   cursor: ew-resize;
 }
-.bb-resize-e {
+.ld-resize-e {
   right: -4px;
 }
-.bb-resize-w {
+.ld-resize-w {
   left: -4px;
 }
 /* No corner grip for the side handles; the strip itself highlights on hover
    (same feedback as the search card resize handle). */
-.bb-resize-e::after,
-.bb-resize-w::after {
+.ld-resize-e::after,
+.ld-resize-w::after {
   content: none;
 }
-.bb-resize-e:hover,
-.bb-resize-w:hover {
+.ld-resize-e:hover,
+.ld-resize-w:hover {
   background: var(--primary);
   opacity: 0.25;
 }

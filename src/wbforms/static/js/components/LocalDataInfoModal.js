@@ -1,13 +1,13 @@
 import { isHttpUrl } from "../util.js";
 import { useI18n } from "../i18n.js";
 
-// Draggable, resizable, non-blocking info panel that keeps one Besucherbuch
+// Draggable, resizable, non-blocking info panel that keeps one local data
 // XLS row visible while the editor works on the form. Drag it by the header,
 // resize it by the bottom-left or bottom-right corner handle. Position and
 // size are remembered for the session and clamped so the modal always stays
 // fully on screen; it does not block interaction with the form behind it.
 export default {
-  name: "BesucherbuchInfoModal",
+  name: "LocalDataInfoModal",
   props: {
     open: { type: Boolean, default: false },
     entry: { type: Object, default: null },
@@ -242,19 +242,20 @@ export default {
     };
   },
   template: `
-    <div v-if="open && entry" ref="modalEl" class="bb-info-modal" :style="modalStyle">
-      <div class="bb-info-modal-header" @mousedown.prevent="startDrag" :title="t('besucherbuch_info_drag_hint')">
+    <div v-if="open && entry" ref="modalEl" class="ld-info-modal" :style="modalStyle">
+      <div class="ld-info-modal-header" @mousedown.prevent="startDrag" :title="t('local_data_info_drag_hint')">
         <strong>
           {{ entry.label }}
-          <span class="bb-info-modal-id">({{ entry.id }})</span>
+          <span class="ld-info-modal-id">({{ entry.id }})</span>
+          <span v-if="entry.sourceLabel" class="ld-info-modal-source">{{ entry.sourceLabel }}</span>
         </strong>
-        <span class="bb-info-modal-actions">
+        <span class="ld-info-modal-actions">
           <button
-            class="icon-btn bb-collapse-btn"
+            class="icon-btn ld-collapse-btn"
             type="button"
             @mousedown.stop
             @click="collapsed = !collapsed"
-            :title="collapsed ? t('besucherbuch_expand') : t('besucherbuch_collapse')"
+            :title="collapsed ? t('local_data_expand') : t('local_data_collapse')"
           >
             <icon name="chevron" :size="14" :class="{ 'chevron-up': !collapsed }" />
           </button>
@@ -263,18 +264,18 @@ export default {
           </button>
         </span>
       </div>
-      <div v-show="!collapsed" class="bb-info-modal-body">
-        <dl class="bb-info-modal-fields">
+      <div v-show="!collapsed" class="ld-info-modal-body">
+        <dl class="ld-info-modal-fields">
           <template v-for="(v, k) in fields" :key="k">
             <dt>{{ k }}</dt>
             <dd>
-              <a v-if="isHttpUrl(v)" class="bb-info-value" :href="v" target="_blank" rel="noopener noreferrer">{{ v }}</a>
-              <span v-else class="bb-info-value">{{ v }}</span>
+              <a v-if="isHttpUrl(v)" class="ld-info-value" :href="v" target="_blank" rel="noopener noreferrer">{{ v }}</a>
+              <span v-else class="ld-info-value">{{ v }}</span>
               <button
-                class="icon-btn bb-copy-btn"
+                class="icon-btn ld-copy-btn"
                 type="button"
                 @click="copyValue(k, v)"
-                :title="copiedKey === k ? t('besucherbuch_copied') : t('besucherbuch_copy')"
+                :title="copiedKey === k ? t('local_data_copied') : t('local_data_copy')"
               >
                 <icon :name="copiedKey === k ? 'check' : 'copy'" :size="13" />
               </button>
@@ -284,27 +285,27 @@ export default {
       </div>
       <div
         v-show="!collapsed"
-        class="bb-resize-handle bb-resize-e"
+        class="ld-resize-handle ld-resize-e"
         @mousedown.prevent.stop="startResizeE"
-        :title="t('besucherbuch_resize_hint')"
+        :title="t('local_data_resize_hint')"
       ></div>
       <div
         v-show="!collapsed"
-        class="bb-resize-handle bb-resize-w"
+        class="ld-resize-handle ld-resize-w"
         @mousedown.prevent.stop="startResizeW"
-        :title="t('besucherbuch_resize_hint')"
+        :title="t('local_data_resize_hint')"
       ></div>
       <div
         v-show="!collapsed"
-        class="bb-resize-handle bb-resize-se"
+        class="ld-resize-handle ld-resize-se"
         @mousedown.prevent.stop="startResizeSE"
-        :title="t('besucherbuch_resize_hint')"
+        :title="t('local_data_resize_hint')"
       ></div>
       <div
         v-show="!collapsed"
-        class="bb-resize-handle bb-resize-sw"
+        class="ld-resize-handle ld-resize-sw"
         @mousedown.prevent.stop="startResizeSW"
-        :title="t('besucherbuch_resize_hint')"
+        :title="t('local_data_resize_hint')"
       ></div>
     </div>
   `,

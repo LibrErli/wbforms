@@ -78,12 +78,16 @@ class Settings(BaseSettings):
     lobid_api_url: HttpUrl = HttpUrl("https://lobid.org/gnd/search")
     lobid_user_agent: str = "wbforms/1.0 (Wikibase Forms Editor; mailto:admin@example.org)"
 
-    # --- Besucherbuch XLSX dump (local search endpoint /api/besucherbuch-search
-    # in api/frontend.py) ---
-    # Bundled dump of the visitor books; searched case-insensitively across all
-    # columns. The Label column is the main display value, FactGrid_QID (when
-    # present) enables loading the item directly.
-    besucherbuch_path: Path = Path(__file__).parent / "resources" / "data" / "Besucherbuch.xlsx"
+    # --- Local data sources (XLSX dumps, local search endpoint
+    # /api/local-data-search in api/frontend.py) ---
+    # YAML file listing the local XLSX data sources; each source becomes a tab
+    # in the SPA's "Lokale Daten" search card and is searched in parallel with
+    # the others. Defaults to the bundled resources/data/local_data.yaml, which
+    # registers the bundled Besucherbuch dump plus a FooBar dummy copy (replace
+    # or remove the dummy entry when a real second file is available). Point WBFORMS_LOCAL_DATA_CONFIG at your
+    # own file to change the sources (see docs/configuration.md for the format);
+    # `sources: []` in the YAML disables the local data search entirely.
+    local_data_config: Path = Path(__file__).parent / "resources" / "data" / "local_data.yaml"
 
     # --- GND import (POST /gnd/import/{gnd_id} in api/gnd_import.py, via gnd2wikibase) ---
     # Entry name in gnd2wikibase's mappings/targets.yaml that provides the property

@@ -64,6 +64,57 @@ in-container path.
 |---|---|---|
 | `WBFORMS_ENTITY_SEARCH_AUTOCOMPLETE` | `true`/`false` — default for whether the entity search input (`ItemSearchInput`) shows the autocomplete suggestion dropdown fed by `/api/entity-search` (target Wikibase). Served to the SPA via `/api/config`; individual instances override it via the component's `autocomplete` prop (the aside search in `EntityEditor` passes `:autocomplete="false"`, since the downstream result lists replace the dropdown there). The downstream search result lists (FactGrid/Wikidata/GND) are independent of this flag. | `true` |
 
+### Local data sources (XLSX)
+
+The SPA's "Lokale Daten" search card searches local XLSX dumps in addition to
+the online sources (FactGrid/Wikidata/GND). Any number of files can be
+configured; each file becomes a **tab** in the card, and every search runs
+across **all** files in parallel (one request to `/api/local-data-search`,
+results grouped per source). The tab titles and the source list are served to
+the SPA via `/api/config`.
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `WBFORMS_LOCAL_DATA_CONFIG` | Path to the YAML file listing the local XLSX sources | bundled `src/wbforms/resources/data/local_data.yaml` (registers the Besucherbuch dump plus a FooBar dummy copy) |
+
+The YAML format (the bundled file is a commented example):
+
+```yaml
+sources:
+  - id: besucherbuch            # unique key, also the tab identifier
+    label:                      # tab title: plain string, or localized map
+      de: Besucherbuch
+      en: Visitor books
+    path: Besucherbuch.xlsx     # relative paths resolve against this YAML file
+    columns:                    # optional — only override what differs
+      label: Label              # main display value          (default: Label)
+      id: Dump_ID               # record id                   (default: Dump_ID)
+      qid: FactGrid_QID         # FactGrid QID, enables Load  (default: FactGrid_QID)
+      gnd: GND                  #                             (default: GND)
+      wikidata: Wikidata_QID    #                             (default: Wikidata_QID)
+      name_parts:               # label fallback columns      (default: [Vorname, Nachname_straight])
+        - Vorname
+        - Nachname_straight
+      description:              # description line columns    (default: [Lebensdaten, Beruf, Wirkungsort, Datum])
+        - Lebensdaten
+        - Beruf
+      format_dates: true        # yyyy.mm.dd → dd.mm.yyyy for display (default: true)
+```
+
+Notes:
+
+- The first worksheet of each file is read; the header row defines the column
+  names. Search matches case-insensitively across **all** columns (raw values,
+  so both date formats find the same records).
+- `columns` is merged over the defaults shown above — a source with the
+  Besucherbuch layout needs no `columns` block at all.
+- Sources whose XLSX file is missing (or whose entry is invalid) are skipped
+  with a log warning, so one bad entry cannot take down the whole search.
+- `sources: []` disables the local data search entirely; the card and the
+  "Lokale Daten zeigen" button then stay hidden/disabled.
+- Each search result carries its `source` id; the draggable info modal shows
+  the source's tab title next to the record id.
+
 ### Other environment variables (not `WBFORMS_`-prefixed)
 
 | Variable | Purpose | Default |

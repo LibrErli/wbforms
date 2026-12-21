@@ -3,13 +3,14 @@
 from pathlib import Path
 from typing import get_args
 import html
+import logging
 import re
 
 import openpyxl
 import yaml
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ValidationError
 
 from wbforms.codegen import get_models
 from wbforms.codegen.endpoints import derive_endpoints
@@ -28,6 +29,8 @@ from wbforms.wikibase import get_default_user_agent
 _STATIC_DIR = Path(__file__).parent.parent / "static"
 
 router = APIRouter()
+
+logger = logging.getLogger(__name__)
 
 _SKIP_FIELDS = {"qid", "statement_id", "sources"}
 _INTERNAL_WB_IDS = {"rdf:subject", "rdfs:label", "schema:description"}
@@ -357,6 +360,10 @@ def get_public_config() -> dict:
         ),
         "wikibase_website": s.wikibase_website.unicode_string(),
         "entity_search_autocomplete": s.entity_search_autocomplete,
+        # Local XLSX data sources backing the tabbed "Lokale Daten" search
+        # card; labels are returned as a map so the SPA can pick the active
+        # locale without refetching.
+        "local_data_sources": [{"id": src.id, "labels": src.labels()} for src in _load_local_data_sources()],
     }
 
 
@@ -590,16 +597,47 @@ async def gnd_search(
     }
 
 
-# --- Besucherbuch XLSX dump (local data search) -------------------------------
+# --- Local data sources (XLSX dumps) ------------------------------------------
 
-_BESUCHERBUCH_CACHE: list[dict] | None = None
 
-# Columns concatenated into the result description line, in display order.
-_BESUCHERBUCH_DESC_COLUMNS = ("Lebensdaten", "Beruf", "Wirkungsort", "Datum")
+class LocalDataColumns(BaseModel):
+    """Column mapping for one local data source.
 
-# Date fragments in the dump use the yyyy.mm.dd pattern (sometimes as ranges
+    The defaults match the bundled Besucherbuch dump; a source only overrides
+    the keys that differ in its `columns:` block of the YAML config.
+    """
+
+    label: str = "Label"
+    id: str = "Dump_ID"
+    qid: str = "FactGrid_QID"
+    gnd: str = "GND"
+    wikidata: str = "Wikidata_QID"
+    name_parts: list[str] = ["Vorname", "Nachname_straight"]
+    description: list[str] = ["Lebensdaten", "Beruf", "Wirkungsort", "Datum"]
+    format_dates: bool = True
+
+
+class LocalDataSource(BaseModel):
+    """One configured local XLSX data source (one tab in the search card)."""
+
+    id: str
+    label: str | dict[str, str]
+    path: Path
+    columns: LocalDataColumns = Field(default_factory=LocalDataColumns)
+
+    def labels(self) -> dict[str, str]:
+        """Normalized label map; a plain string applies to de and en alike."""
+        if isinstance(self.label, dict):
+            return {str(k): str(v) for k, v in self.label.items()}
+        return {"de": self.label, "en": self.label}
+
+
+_LOCAL_DATA_SOURCES_CACHE: list[LocalDataSource] | None = None
+_LOCAL_DATA_CACHE: dict[str, list[dict]] = {}
+
+# Date fragments in the dumps use the yyyy.mm.dd pattern (sometimes as ranges
 # like "1753.07.23-1753.07.30"); displayed values are converted to dd.mm.yyyy.
-_BESUCHERBUCH_DATE_RE = re.compile(r"\b(\d{4})\.(\d{1,2})\.(\d{1,2})\b")
+_LOCAL_DATA_DATE_RE = re.compile(r"\b(\d{4})\.(\d{1,2})\.(\d{1,2})\b")
 
 
 def _format_dates_de(value: str) -> str:
@@ -612,19 +650,52 @@ def _format_dates_de(value: str) -> str:
     def repl(m: re.Match) -> str:
         return f"{int(m.group(3)):02d}.{int(m.group(2)):02d}.{m.group(1)}"
 
-    return _BESUCHERBUCH_DATE_RE.sub(repl, value)
+    return _LOCAL_DATA_DATE_RE.sub(repl, value)
 
 
-def _load_besucherbuch() -> list[dict]:
-    """Load the Besucherbuch XLSX dump once and cache it as a list of dicts.
+def _load_local_data_sources() -> list[LocalDataSource]:
+    """Load and cache the configured local data sources from the YAML file.
+
+    Relative `path` values resolve against the config file's directory.
+    Sources whose XLSX file is missing are skipped with a warning, so one
+    bad entry cannot take down the whole local search.
+    """
+    global _LOCAL_DATA_SOURCES_CACHE
+    if _LOCAL_DATA_SOURCES_CACHE is None:
+        config_path = get_settings().local_data_config
+        sources: list[LocalDataSource] = []
+        if config_path and config_path.is_file():
+            raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+            for entry in raw.get("sources") or []:
+                try:
+                    source = LocalDataSource(**entry)
+                except ValidationError as e:
+                    logger.warning("Ignoring invalid local data source %r: %s", entry, e)
+                    continue
+                if not source.path.is_absolute():
+                    source.path = (config_path.parent / source.path).resolve()
+                if not source.path.is_file():
+                    logger.warning(
+                        "Local data source %r skipped, file not found: %s",
+                        source.id,
+                        source.path,
+                    )
+                    continue
+                sources.append(source)
+        else:
+            logger.warning("Local data config not found: %s — no local data sources", config_path)
+        _LOCAL_DATA_SOURCES_CACHE = sources
+    return _LOCAL_DATA_SOURCES_CACHE
+
+
+def _load_local_data_records(source: LocalDataSource) -> list[dict]:
+    """Load one source's XLSX dump once and cache it as a list of dicts.
 
     Each record maps the (stripped) column header to the cell value as a
     stripped string; empty cells become "". Fully empty rows are skipped.
     """
-    global _BESUCHERBUCH_CACHE
-    if _BESUCHERBUCH_CACHE is None:
-        path = get_settings().besucherbuch_path
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    if source.id not in _LOCAL_DATA_CACHE:
+        wb = openpyxl.load_workbook(source.path, read_only=True, data_only=True)
         try:
             ws = wb.worksheets[0]
             rows = ws.iter_rows(values_only=True)
@@ -640,62 +711,74 @@ def _load_besucherbuch() -> list[dict]:
                     records.append(rec)
         finally:
             wb.close()
-        _BESUCHERBUCH_CACHE = records
-    return _BESUCHERBUCH_CACHE
+        _LOCAL_DATA_CACHE[source.id] = records
+    return _LOCAL_DATA_CACHE[source.id]
 
 
-@router.get("/api/besucherbuch-search")
-async def besucherbuch_search(
+def _local_data_result(source: LocalDataSource, rec: dict) -> dict:
+    """Map one dump record to the frontend result shape."""
+    cols = source.columns
+
+    def display(value: str) -> str:
+        return _format_dates_de(value) if cols.format_dates else value
+
+    label = (
+        rec.get(cols.label)
+        or " ".join(p for p in (rec.get(k) for k in cols.name_parts) if p)
+        or rec.get(cols.id)
+        or ""
+    )
+    return {
+        "id": rec.get(cols.id) or label,
+        "source": source.id,
+        "label": label,
+        "qid": rec.get(cols.qid) or None,
+        "description": " · ".join(
+            display(rec[c]) for c in cols.description if rec.get(c)
+        )
+        or None,
+        "gnd": rec.get(cols.gnd) or None,
+        "wikidata": rec.get(cols.wikidata) or None,
+        # Complete row (non-empty cells only) so the frontend can show
+        # the source data in the draggable info modal while editing.
+        "fields": {k: display(v) for k, v in rec.items() if v},
+    }
+
+
+@router.get("/api/local-data-search")
+async def local_data_search(
     q: str = Query(""),
     limit: int = Query(50, ge=1, le=500),
 ) -> dict:
-    """Search the local Besucherbuch XLSX dump (case-insensitive substring
-    match across all columns).
+    """Search all configured local XLSX data sources (case-insensitive
+    substring match across all columns) and return the results grouped per
+    source — this backs the tabbed "Lokale Daten" search card in the SPA.
 
-    Without a query (empty `q`) all records of the dump are listed unfiltered
-    — this backs the frontend's "Besucherbuch-Daten zeigen" button, which opens
-    only the Besucherbuch search card with the complete local file.
-
-    The Label column is the main display value; FactGrid_QID (when present) is
-    returned as `qid` so the frontend can offer a direct Load button. Without
-    a QID the frontend offers a Search button that re-uses the label as a new
-    search term, plus a New button that starts a fresh entity while the full
-    row (`fields`) stays available in a draggable info modal. The dump is small, so all matches are returned at once (up to
-    `limit`); `continue` is always None — same contract as the other searches.
+    Without a query (empty `q`) all records of every source are listed
+    unfiltered — this backs the frontend's "Lokale Daten zeigen" button.
+    `limit` caps the results per source; `totalhits` per source (and in
+    total) reports all matches. The per-record shape matches the other
+    searches; each record additionally carries its `source` id.
     """
     needle = q.casefold()
-    matches = []
-    for rec in _load_besucherbuch():
-        if needle and not any(needle in v.casefold() for v in rec.values() if v):
-            continue
-        label = (
-            rec.get("Label")
-            or " ".join(p for p in (rec.get("Vorname"), rec.get("Nachname_straight")) if p)
-            or rec.get("Dump_ID")
-            or ""
-        )
-        matches.append(
+    out_sources = []
+    total_all = 0
+    for source in _load_local_data_sources():
+        matches = []
+        for rec in _load_local_data_records(source):
+            if needle and not any(needle in v.casefold() for v in rec.values() if v):
+                continue
+            matches.append(_local_data_result(source, rec))
+        total_all += len(matches)
+        out_sources.append(
             {
-                "id": rec.get("Dump_ID") or label,
-                "label": label,
-                "qid": rec.get("FactGrid_QID") or None,
-                "description": " · ".join(
-                    _format_dates_de(rec[c])
-                    for c in _BESUCHERBUCH_DESC_COLUMNS
-                    if rec.get(c)
-                )
-                or None,
-                "gnd": rec.get("GND") or None,
-                "wikidata": rec.get("Wikidata_QID") or None,
-                # Complete row (non-empty cells only) so the frontend can show
-                # the source data in the draggable info modal while editing.
-                "fields": {
-                    k: _format_dates_de(v) for k, v in rec.items() if v
-                },
+                "id": source.id,
+                "labels": source.labels(),
+                "results": matches[:limit],
+                "totalhits": len(matches),
             }
         )
-    total = len(matches)
-    return {"results": matches[:limit], "continue": None, "totalhits": total}
+    return {"sources": out_sources, "totalhits": total_all}
 
 
 @router.get("/api/entity-label")

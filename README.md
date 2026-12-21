@@ -78,6 +78,7 @@ Wikibase.
 | `WBFORMS_APP_BASE_URL` | Public base URL of the SPA | `http://localhost:8000/` |
 | `WBFORMS_SESSION_TTL_MINUTES` | Session lifetime | `60` |
 | `WBFORMS_SCHEMA_PATH` | LinkML schema file driving model + router codegen | bundled `ceur_graph.yaml` |
+| `WBFORMS_LOCAL_DATA_CONFIG` | YAML file listing the local XLSX data sources (tabs in the "Lokale Daten" search card) | bundled `resources/data/local_data.yaml` |
 | `WBFORMS_ENV_FILE` | Alternative env file to load instead of `.env` (e.g. `.env.factgrid`) | `.env` |
 
 A ready-to-edit template is provided at `.env.example` — copy it to `.env`
