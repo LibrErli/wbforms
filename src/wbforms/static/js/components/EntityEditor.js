@@ -1,5 +1,6 @@
 import { apiFetch, apiPost } from "../api.js";
 import { LANGUAGES, useI18n } from "../i18n.js";
+import BesucherbuchInfoModal from "./BesucherbuchInfoModal.js";
 import CommitDialog from "./CommitDialog.js";
 import FieldInput from "./FieldInput.js";
 import ItemSearchInput from "./ItemSearchInput.js";
@@ -16,7 +17,7 @@ function stringifyForCompare(v) {
 
 export default {
   name: "EntityEditor",
-  components: { FieldInput, StatementListEditor, CommitDialog, ItemSearchInput },
+  components: { FieldInput, StatementListEditor, CommitDialog, ItemSearchInput, BesucherbuchInfoModal },
   props: {
     schema: { default: null },
     username: { type: String, default: null },
@@ -94,6 +95,11 @@ export default {
     const bbSearchQuery = ref("");
     const bbTotalHits = ref(0);
     const bbLoadingId = ref(null);
+
+    // Besucherbuch info modal: keeps the XLS row of a "Neu"-started entry
+    // available while editing (draggable, re-openable from the rail).
+    const bbInfoEntry = ref(null);
+    const bbInfoOpen = ref(false);
 
     function parseFormUrl() {
       const parts = window.location.pathname.split("/").filter(Boolean);
@@ -248,6 +254,9 @@ export default {
       closeWdSearch();
       closeGndSearch();
       closeBbSearch();
+      // Loading an existing item ends the "new entity from dump row" context.
+      bbInfoEntry.value = null;
+      bbInfoOpen.value = false;
       loadLoading.value = true;
       loadError.value = "";
       sitelinkWarnings.value = [];
@@ -567,6 +576,23 @@ export default {
       runSearches();
     }
 
+    function startNewFromBb(result) {
+      // "Neu" auf einem Dump-Eintrag ohne FactGrid_QID: neue Entitaet starten
+      // und die XLS-Zeile waehrend der Bearbeitung im verschiebbaren Info-Modal
+      // bereithalten.
+      closeFgSearch();
+      closeWdSearch();
+      closeGndSearch();
+      closeBbSearch();
+      startNew();
+      bbInfoEntry.value = result;
+      bbInfoOpen.value = true;
+    }
+
+    function openBbInfo() {
+      if (bbInfoEntry.value) bbInfoOpen.value = true;
+    }
+
     function startNew() {
       qidInput.value = "";
       isNew.value = true;
@@ -693,6 +719,10 @@ export default {
       closeBbSearch,
       loadBb,
       searchBbAgain,
+      startNewFromBb,
+      openBbInfo,
+      bbInfoEntry,
+      bbInfoOpen,
       bbResults,
       bbSearchLoading,
       bbSearchError,
@@ -767,6 +797,11 @@ export default {
 
           <button class="secondary outline" :disabled="!selectedEntity" @click="startNew">
             {{ t('entity_new_button') }}
+          </button>
+
+          <button v-if="bbInfoEntry" class="secondary outline" @click="openBbInfo"
+                  :title="bbInfoEntry.label">
+            {{ t('besucherbuch_info_open') }}
           </button>
 
           <button class="secondary outline" @click="runSearches">
@@ -916,15 +951,24 @@ export default {
                   <span class="bb-result-label">{{ r.label }}</span>
                   <span class="bb-result-id">({{ r.id }})</span>
                 </span>
-                <button v-if="r.qid" class="secondary outline bb-load-btn"
-                        :disabled="!selectedEntity || bbLoadingId !== null || loadLoading"
-                        @click="loadBb(r)">
-                  {{ bbLoadingId === r.id ? t("factgrid_loading_item") : t("entity_load_button") }}
-                </button>
-                <button v-else class="secondary outline bb-search-btn"
-                        @click="searchBbAgain(r)">
-                  {{ t("entity_search_external") }}
-                </button>
+                <div class="bb-result-actions">
+                  <button v-if="r.qid" class="secondary outline bb-load-btn"
+                          :disabled="!selectedEntity || bbLoadingId !== null || loadLoading"
+                          @click="loadBb(r)">
+                    {{ bbLoadingId === r.id ? t("factgrid_loading_item") : t("entity_load_button") }}
+                  </button>
+                  <template v-else>
+                    <button class="secondary outline bb-search-btn"
+                            @click="searchBbAgain(r)">
+                      {{ t("entity_search_external") }}
+                    </button>
+                    <button class="secondary outline bb-new-btn"
+                            :disabled="!selectedEntity"
+                            @click="startNewFromBb(r)">
+                      {{ t("entity_new_button") }}
+                    </button>
+                  </template>
+                </div>
                 <span v-if="r.description" class="bb-result-desc">{{ r.description }}</span>
               </li>
             </ul>
@@ -978,6 +1022,12 @@ export default {
         :pending-statements="pendingStatements"
         @close="commitOpen = false"
         @saved="onSaved"
+      />
+
+      <besucherbuch-info-modal
+        :open="bbInfoOpen"
+        :entry="bbInfoEntry"
+        @close="bbInfoOpen = false"
       />
     </div>
   `,

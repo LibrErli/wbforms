@@ -638,7 +638,8 @@ async def besucherbuch_search(
     The Label column is the main display value; FactGrid_QID (when present) is
     returned as `qid` so the frontend can offer a direct Load button. Without
     a QID the frontend offers a Search button that re-uses the label as a new
-    search term. The dump is small, so all matches are returned at once (up to
+    search term, plus a New button that starts a fresh entity while the full
+    row (`fields`) stays available in a draggable info modal. The dump is small, so all matches are returned at once (up to
     `limit`); `continue` is always None — same contract as the other searches.
     """
     needle = q.casefold()
@@ -665,6 +666,9 @@ async def besucherbuch_search(
                 or None,
                 "gnd": rec.get("GND") or None,
                 "wikidata": rec.get("Wikidata_QID") or None,
+                # Complete row (non-empty cells only) so the frontend can show
+                # the source data in the draggable info modal while editing.
+                "fields": {k: v for k, v in rec.items() if v},
             }
         )
     total = len(matches)

@@ -87,6 +87,27 @@ class TestBesucherbuchSearch(unittest.TestCase):
         self.assertEqual(r["description"], "Gesandter · Neapel · 1753.07.01")
         self.assertIsNone(r["gnd"])
 
+    def test_fields_carry_the_full_row_for_the_info_modal(self):
+        records = [
+            _rec(
+                Dump_ID="Tab002",
+                Label="August Fryderyk Moszynski",
+                FactGrid_QID="Q101028",
+                Lebensdaten="1731 Dresden - 1786 Padua",
+                GND="122932870",
+                Anmerkung="Herausgeber von Wochenschriften",
+            )
+        ]
+        result = self._search(records, q="Moszynski", limit=50)
+        fields = result["results"][0]["fields"]
+        # all non-empty columns are present, empty ones are omitted
+        self.assertEqual(fields["Label"], "August Fryderyk Moszynski")
+        self.assertEqual(fields["FactGrid_QID"], "Q101028")
+        self.assertEqual(fields["Anmerkung"], "Herausgeber von Wochenschriften")
+        self.assertEqual(fields["GND"], "122932870")
+        self.assertNotIn("Wikidata_QID", fields)  # empty in _rec default
+        self.assertNotIn("Vorname", fields)
+
     def test_label_fallback_to_vorname_nachname(self):
         records = [_rec(Dump_ID="Tab009", Label="", Vorname="Francisco", Nachname_straight="d'Estacheria")]
         result = self._search(records, q="Francisco", limit=50)
@@ -122,6 +143,9 @@ class TestBesucherbuchSearchRealDump(unittest.TestCase):
         self.assertEqual(r["id"], "Tab002")
         self.assertEqual(r["label"], "August Fryderyk Moszynski")
         self.assertEqual(r["qid"], "Q101028")
+        # the full row travels with the result for the info modal
+        self.assertEqual(r["fields"]["Label"], "August Fryderyk Moszynski")
+        self.assertIn("Transkription_Vorlage", r["fields"])
 
         # a record without FactGrid_QID yields qid=None
         result = asyncio.run(frontend.besucherbuch_search(q="da Silva", limit=50))
