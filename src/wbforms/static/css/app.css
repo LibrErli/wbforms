@@ -764,6 +764,14 @@ dialog article { max-width: 760px; }
   max-height: var(--search-h, 40vh);
   overflow: hidden;
 }
+/* "Besucherbuch-Daten zeigen" (all records): the card fills the available
+   screen height below the app bar, overriding the search default and any
+   manually resized --search-h. The subtraction accounts for the editor
+   paddings, the card wrap margin and the page footer (logos/impressum) so
+   the whole page still fits without a scrollbar. */
+.bb-search-results.full-height {
+  max-height: calc(100vh - var(--app-bar-h) - 8rem);
+}
 /* Only the body scrolls; the header stays fixed at the top of the card. */
 .search-body {
   flex: 1 1 auto;
@@ -887,6 +895,24 @@ dialog article { max-width: 760px; }
   white-space: nowrap;
 }
 
+/* Client-side filter row in the Besucherbuch search card, toggled via the
+   search icon in the card header. */
+.bb-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding-top: 0.4rem;
+  color: var(--muted-color);
+  flex-shrink: 0;
+}
+.bb-filter-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.9em;
+}
+
 /* Draggable Besucherbuch info modal: floats above the form while editing,
    moved by dragging its header; does not block interaction with the page. */
 .bb-info-modal {
@@ -934,18 +960,21 @@ dialog article { max-width: 760px; }
   overflow-y: auto;
   padding: 0.5rem 0.75rem;
 }
-.bb-info-modal-fields {
+.bb-info-modal-fields,
+.bb-result-details-fields {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 0.25rem 0.75rem;
   margin: 0;
   font-size: 0.85em;
 }
-.bb-info-modal-fields dt {
+.bb-info-modal-fields dt,
+.bb-result-details-fields dt {
   font-weight: 600;
   color: var(--muted-color);
 }
-.bb-info-modal-fields dd {
+.bb-info-modal-fields dd,
+.bb-result-details-fields dd {
   margin: 0;
   display: flex;
   align-items: baseline;
@@ -960,6 +989,42 @@ dialog article { max-width: 760px; }
   width: 20px;
   height: 20px;
   align-self: center;
+}
+
+/* Inline detail view in the Besucherbuch search card: a chevron button right
+   of the description line expands the full row directly below the result
+   item (chevron points down while collapsed, up while expanded). */
+.bb-result-desc-row {
+  grid-area: desc;
+}
+/* Description stays inline so the chevron button flows directly after the
+   text instead of being pushed to the right edge. */
+.bb-result-desc-row .bb-result-desc {
+  display: inline;
+}
+.bb-details-toggle {
+  vertical-align: middle;
+  margin-left: 0.35rem;
+}
+.bb-details-toggle svg {
+  transition: transform 0.15s ease;
+}
+.bb-details-toggle svg.chevron-up {
+  transform: rotate(180deg);
+}
+.bb-result-details {
+  grid-column: 1 / -1;
+  padding: 0.35rem 0.25rem 0.5rem;
+}
+.bb-result-details-fields dd {
+  overflow-wrap: anywhere;
+}
+
+/* Entries without FactGrid_QID keep the normal text colour (black) so they
+   are visually distinct from entries already linked in FactGrid, while the
+   label stays clickable to toggle the inline details (hover underline). */
+.bb-result-link.bb-result-no-qid {
+  color: inherit;
 }
 
 /* Resize handles in the bottom corners of the info modal.
@@ -1001,6 +1066,36 @@ dialog article { max-width: 760px; }
 }
 .bb-resize-handle:hover::after {
   border-color: var(--primary);
+}
+
+/* Side resize handles: vertical strips along the left/right edges, so the
+   modal can be widened/narrowed by dragging its side (ew-resize) — the left
+   edge moves, the right edge stays fixed (and vice versa). They stop short
+   of the header (drag area) and the bottom corner handles. */
+.bb-resize-e,
+.bb-resize-w {
+  top: 44px;
+  bottom: 22px;
+  width: 8px;
+  height: auto;
+  cursor: ew-resize;
+}
+.bb-resize-e {
+  right: -4px;
+}
+.bb-resize-w {
+  left: -4px;
+}
+/* No corner grip for the side handles; the strip itself highlights on hover
+   (same feedback as the search card resize handle). */
+.bb-resize-e::after,
+.bb-resize-w::after {
+  content: none;
+}
+.bb-resize-e:hover,
+.bb-resize-w:hover {
+  background: var(--primary);
+  opacity: 0.25;
 }
 
 /* GND results: first row holds link, type chips (own column, not part of the link)

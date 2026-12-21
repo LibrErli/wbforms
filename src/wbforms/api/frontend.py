@@ -597,6 +597,23 @@ _BESUCHERBUCH_CACHE: list[dict] | None = None
 # Columns concatenated into the result description line, in display order.
 _BESUCHERBUCH_DESC_COLUMNS = ("Lebensdaten", "Beruf", "Wirkungsort", "Datum")
 
+# Date fragments in the dump use the yyyy.mm.dd pattern (sometimes as ranges
+# like "1753.07.23-1753.07.30"); displayed values are converted to dd.mm.yyyy.
+_BESUCHERBUCH_DATE_RE = re.compile(r"\b(\d{4})\.(\d{1,2})\.(\d{1,2})\b")
+
+
+def _format_dates_de(value: str) -> str:
+    """Convert yyyy.mm.dd date fragments in a display value to dd.mm.yyyy.
+
+    Only applied to values returned for display; the search itself matches
+    against the raw dump values, so both date formats find the same records.
+    """
+
+    def repl(m: re.Match) -> str:
+        return f"{int(m.group(3)):02d}.{int(m.group(2)):02d}.{m.group(1)}"
+
+    return _BESUCHERBUCH_DATE_RE.sub(repl, value)
+
 
 def _load_besucherbuch() -> list[dict]:
     """Load the Besucherbuch XLSX dump once and cache it as a list of dicts.
@@ -629,11 +646,15 @@ def _load_besucherbuch() -> list[dict]:
 
 @router.get("/api/besucherbuch-search")
 async def besucherbuch_search(
-    q: str = Query(..., min_length=1),
+    q: str = Query(""),
     limit: int = Query(50, ge=1, le=500),
 ) -> dict:
     """Search the local Besucherbuch XLSX dump (case-insensitive substring
     match across all columns).
+
+    Without a query (empty `q`) all records of the dump are listed unfiltered
+    — this backs the frontend's "Besucherbuch-Daten zeigen" button, which opens
+    only the Besucherbuch search card with the complete local file.
 
     The Label column is the main display value; FactGrid_QID (when present) is
     returned as `qid` so the frontend can offer a direct Load button. Without
@@ -643,11 +664,9 @@ async def besucherbuch_search(
     `limit`); `continue` is always None — same contract as the other searches.
     """
     needle = q.casefold()
-    if not needle:
-        return {"results": [], "continue": None, "totalhits": 0}
     matches = []
     for rec in _load_besucherbuch():
-        if not any(needle in v.casefold() for v in rec.values() if v):
+        if needle and not any(needle in v.casefold() for v in rec.values() if v):
             continue
         label = (
             rec.get("Label")
@@ -661,14 +680,18 @@ async def besucherbuch_search(
                 "label": label,
                 "qid": rec.get("FactGrid_QID") or None,
                 "description": " · ".join(
-                    rec[c] for c in _BESUCHERBUCH_DESC_COLUMNS if rec.get(c)
+                    _format_dates_de(rec[c])
+                    for c in _BESUCHERBUCH_DESC_COLUMNS
+                    if rec.get(c)
                 )
                 or None,
                 "gnd": rec.get("GND") or None,
                 "wikidata": rec.get("Wikidata_QID") or None,
                 # Complete row (non-empty cells only) so the frontend can show
                 # the source data in the draggable info modal while editing.
-                "fields": {k: v for k, v in rec.items() if v},
+                "fields": {
+                    k: _format_dates_de(v) for k, v in rec.items() if v
+                },
             }
         )
     total = len(matches)

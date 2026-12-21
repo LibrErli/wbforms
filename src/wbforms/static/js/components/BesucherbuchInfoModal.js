@@ -1,3 +1,4 @@
+import { isHttpUrl } from "../util.js";
 import { useI18n } from "../i18n.js";
 
 // Draggable, resizable, non-blocking info panel that keeps one Besucherbuch
@@ -135,16 +136,30 @@ export default {
       startResize(e, "sw");
     }
 
+    function startResizeE(e) {
+      startResize(e, "e");
+    }
+
+    function startResizeW(e) {
+      startResize(e, "w");
+    }
+
     function onResize(e) {
       if (!resizeStart) return;
       const dx = e.clientX - resizeStart.px;
       const dy = e.clientY - resizeStart.py;
-      const h = clamp(
-        resizeStart.h + dy,
-        MIN_H,
-        window.innerHeight - resizeStart.y - MARGIN,
-      );
-      if (resizeStart.corner === "se") {
+      // Corner handles (se/sw) change width and height, side handles (e/w)
+      // only the width.
+      const h =
+        resizeStart.corner === "e" || resizeStart.corner === "w"
+          ? resizeStart.h
+          : clamp(
+              resizeStart.h + dy,
+              MIN_H,
+              window.innerHeight - resizeStart.y - MARGIN,
+            );
+      if (resizeStart.corner === "se" || resizeStart.corner === "e") {
+        // Left edge stays fixed; the right edge moves with w.
         size.value = {
           w: clamp(resizeStart.w + dx, MIN_W, window.innerWidth - resizeStart.x - MARGIN),
           h,
@@ -216,10 +231,13 @@ export default {
       startDrag,
       startResizeSE,
       startResizeSW,
+      startResizeE,
+      startResizeW,
       copyValue,
       copiedKey,
       collapsed,
       fields,
+      isHttpUrl,
       t,
     };
   },
@@ -250,7 +268,8 @@ export default {
           <template v-for="(v, k) in fields" :key="k">
             <dt>{{ k }}</dt>
             <dd>
-              <span class="bb-info-value">{{ v }}</span>
+              <a v-if="isHttpUrl(v)" class="bb-info-value" :href="v" target="_blank" rel="noopener noreferrer">{{ v }}</a>
+              <span v-else class="bb-info-value">{{ v }}</span>
               <button
                 class="icon-btn bb-copy-btn"
                 type="button"
@@ -263,6 +282,18 @@ export default {
           </template>
         </dl>
       </div>
+      <div
+        v-show="!collapsed"
+        class="bb-resize-handle bb-resize-e"
+        @mousedown.prevent.stop="startResizeE"
+        :title="t('besucherbuch_resize_hint')"
+      ></div>
+      <div
+        v-show="!collapsed"
+        class="bb-resize-handle bb-resize-w"
+        @mousedown.prevent.stop="startResizeW"
+        :title="t('besucherbuch_resize_hint')"
+      ></div>
       <div
         v-show="!collapsed"
         class="bb-resize-handle bb-resize-se"

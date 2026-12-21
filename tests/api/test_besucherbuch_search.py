@@ -77,14 +77,14 @@ class TestBesucherbuchSearch(unittest.TestCase):
         self.assertEqual(r["qid"], "Q101028")
         self.assertEqual(
             r["description"],
-            "1731 Dresden - 1786 Padua · Architekt, Truchsess · Dresden u.a. · 1753.07.01",
+            "1731 Dresden - 1786 Padua · Architekt, Truchsess · Dresden u.a. · 01.07.1753",
         )
         self.assertEqual(r["gnd"], "122932870")
 
         # empty FactGrid_QID becomes None so the frontend offers a Search button
         r = by_id["Tab001"]
         self.assertIsNone(r["qid"])
-        self.assertEqual(r["description"], "Gesandter · Neapel · 1753.07.01")
+        self.assertEqual(r["description"], "Gesandter · Neapel · 01.07.1753")
         self.assertIsNone(r["gnd"])
 
     def test_fields_carry_the_full_row_for_the_info_modal(self):
@@ -108,6 +108,31 @@ class TestBesucherbuchSearch(unittest.TestCase):
         self.assertNotIn("Wikidata_QID", fields)  # empty in _rec default
         self.assertNotIn("Vorname", fields)
 
+    def test_dates_are_displayed_as_dd_mm_yyyy(self):
+        records = [
+            _rec(
+                Dump_ID="Tab001",
+                Label="da Silva",
+                Datum="1753.07.23-1753.07.30",
+                Lebensdaten="1731.05.02 Dresden - 1786 Padua",
+                Anmerkung="Kein Datum",
+            )
+        ]
+        result = self._search(records, q="da Silva", limit=50)
+        r = result["results"][0]
+        # date ranges and single dates are converted, zero-padded
+        self.assertEqual(r["fields"]["Datum"], "23.07.1753-30.07.1753")
+        self.assertEqual(
+            r["fields"]["Lebensdaten"], "02.05.1731 Dresden - 1786 Padua"
+        )
+        self.assertIn("23.07.1753-30.07.1753", r["description"])
+        # values without a yyyy.mm.dd fragment stay untouched
+        self.assertEqual(r["fields"]["Anmerkung"], "Kein Datum")
+        self.assertEqual(r["fields"]["Label"], "da Silva")
+        # searching still matches the raw dump format (yyyy.mm.dd)
+        result = self._search(records, q="1753.07.23", limit=50)
+        self.assertEqual(result["totalhits"], 1)
+
     def test_label_fallback_to_vorname_nachname(self):
         records = [_rec(Dump_ID="Tab009", Label="", Vorname="Francisco", Nachname_straight="d'Estacheria")]
         result = self._search(records, q="Francisco", limit=50)
@@ -120,11 +145,19 @@ class TestBesucherbuchSearch(unittest.TestCase):
         self.assertEqual(result["totalhits"], 5)
         self.assertIsNone(result["continue"])
 
-    def test_empty_cells_do_not_match(self):
-        records = [_rec(Dump_ID="Tab001", Label="da Silva")]
-        # empty strings must not produce matches for any query
+    def test_empty_query_lists_all_records(self):
+        records = [
+            _rec(Dump_ID="Tab001", Label="da Silva"),
+            _rec(Dump_ID="Tab002", Label="August Fryderyk Moszynski"),
+        ]
+        # empty query means "no filter": every record of the dump is listed
         result = self._search(records, q="", limit=50)
-        self.assertEqual(result["totalhits"], 0)
+        self.assertEqual(result["totalhits"], 2)
+        self.assertEqual([r["id"] for r in result["results"]], ["Tab001", "Tab002"])
+        # the limit still caps the returned results
+        result = self._search(records, q="", limit=1)
+        self.assertEqual(len(result["results"]), 1)
+        self.assertEqual(result["totalhits"], 2)
 
 
 class TestBesucherbuchSearchRealDump(unittest.TestCase):
