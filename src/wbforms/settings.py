@@ -78,6 +78,13 @@ class Settings(BaseSettings):
     lobid_api_url: HttpUrl = HttpUrl("https://lobid.org/gnd/search")
     lobid_user_agent: str = "wbforms/1.0 (Wikibase Forms Editor; mailto:admin@example.org)"
 
+    # --- Besucherbuch XLSX dump (local search endpoint /api/besucherbuch-search
+    # in api/frontend.py) ---
+    # Bundled dump of the visitor books; searched case-insensitively across all
+    # columns. The Label column is the main display value, FactGrid_QID (when
+    # present) enables loading the item directly.
+    besucherbuch_path: Path = Path(__file__).parent / "resources" / "data" / "Besucherbuch.xlsx"
+
     # --- GND import (POST /gnd/import/{gnd_id} in api/gnd_import.py, via gnd2wikibase) ---
     # Entry name in gnd2wikibase's mappings/targets.yaml that provides the property
     # IDs, SPARQL templates, reference profiles and edit summary for the target

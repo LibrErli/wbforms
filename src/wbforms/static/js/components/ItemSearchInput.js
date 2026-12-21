@@ -110,6 +110,17 @@ export default {
       { immediate: true },
     );
 
+    // Sync the input when the parent sets searchText programmatically (e.g.
+    // the Besucherbuch result card re-uses a label as a new search term).
+    // No-op for changes originating from this component's own input, since
+    // the internal ref already holds the same value then.
+    watch(
+      () => props.searchText,
+      (v) => {
+        if ((v ?? "") !== searchText.value) searchText.value = v ?? "";
+      },
+    );
+
     // --- Mode transitions ---
     function enterSearch() {
       searchText.value = selectedLabel.value || selectedQid.value;

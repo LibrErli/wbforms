@@ -5,6 +5,7 @@ from typing import get_args
 import html
 import re
 
+import openpyxl
 import yaml
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
@@ -587,6 +588,87 @@ async def gnd_search(
         "continue": next_offset if next_offset < total else None,
         "totalhits": total,
     }
+
+
+# --- Besucherbuch XLSX dump (local data search) -------------------------------
+
+_BESUCHERBUCH_CACHE: list[dict] | None = None
+
+# Columns concatenated into the result description line, in display order.
+_BESUCHERBUCH_DESC_COLUMNS = ("Lebensdaten", "Beruf", "Wirkungsort", "Datum")
+
+
+def _load_besucherbuch() -> list[dict]:
+    """Load the Besucherbuch XLSX dump once and cache it as a list of dicts.
+
+    Each record maps the (stripped) column header to the cell value as a
+    stripped string; empty cells become "". Fully empty rows are skipped.
+    """
+    global _BESUCHERBUCH_CACHE
+    if _BESUCHERBUCH_CACHE is None:
+        path = get_settings().besucherbuch_path
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            ws = wb.worksheets[0]
+            rows = ws.iter_rows(values_only=True)
+            header = [str(h).strip() if h is not None else "" for h in next(rows)]
+            records = []
+            for row in rows:
+                rec = {
+                    header[i]: ("" if v is None else str(v).strip())
+                    for i, v in enumerate(row)
+                    if i < len(header) and header[i]
+                }
+                if any(rec.values()):
+                    records.append(rec)
+        finally:
+            wb.close()
+        _BESUCHERBUCH_CACHE = records
+    return _BESUCHERBUCH_CACHE
+
+
+@router.get("/api/besucherbuch-search")
+async def besucherbuch_search(
+    q: str = Query(..., min_length=1),
+    limit: int = Query(50, ge=1, le=500),
+) -> dict:
+    """Search the local Besucherbuch XLSX dump (case-insensitive substring
+    match across all columns).
+
+    The Label column is the main display value; FactGrid_QID (when present) is
+    returned as `qid` so the frontend can offer a direct Load button. Without
+    a QID the frontend offers a Search button that re-uses the label as a new
+    search term. The dump is small, so all matches are returned at once (up to
+    `limit`); `continue` is always None — same contract as the other searches.
+    """
+    needle = q.casefold()
+    if not needle:
+        return {"results": [], "continue": None, "totalhits": 0}
+    matches = []
+    for rec in _load_besucherbuch():
+        if not any(needle in v.casefold() for v in rec.values() if v):
+            continue
+        label = (
+            rec.get("Label")
+            or " ".join(p for p in (rec.get("Vorname"), rec.get("Nachname_straight")) if p)
+            or rec.get("Dump_ID")
+            or ""
+        )
+        matches.append(
+            {
+                "id": rec.get("Dump_ID") or label,
+                "label": label,
+                "qid": rec.get("FactGrid_QID") or None,
+                "description": " · ".join(
+                    rec[c] for c in _BESUCHERBUCH_DESC_COLUMNS if rec.get(c)
+                )
+                or None,
+                "gnd": rec.get("GND") or None,
+                "wikidata": rec.get("Wikidata_QID") or None,
+            }
+        )
+    total = len(matches)
+    return {"results": matches[:limit], "continue": None, "totalhits": total}
 
 
 @router.get("/api/entity-label")

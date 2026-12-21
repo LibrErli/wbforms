@@ -30,6 +30,7 @@ dependencies = [
     "gnd2wikibase @ git+https://gitlab.com/LibrErli1/quickpy-gnd.git@b51eb3f44cd632a529f02548e5caa20a6c166cb4",
     "httpx>=0.27",
     "linkml-runtime>=1.8",
+    "openpyxl>=3.1",
     "pydantic-settings>=2.8.1",
     "pydantic>=2.10.6",
     "pyjwt>=2.10.1",

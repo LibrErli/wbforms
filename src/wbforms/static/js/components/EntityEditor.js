@@ -86,6 +86,15 @@ export default {
     const gndImportingId = ref(null);
     const gndImportError = ref("");
 
+    // Besucherbuch (local XLSX dump) search state
+    const bbResults = ref([]);
+    const bbSearchLoading = ref(false);
+    const bbSearchError = ref("");
+    const bbSearchActive = ref(false);
+    const bbSearchQuery = ref("");
+    const bbTotalHits = ref(0);
+    const bbLoadingId = ref(null);
+
     function parseFormUrl() {
       const parts = window.location.pathname.split("/").filter(Boolean);
       if (parts[0] !== "form") return null;
@@ -234,10 +243,11 @@ export default {
 
     async function load() {
       if (!selectedEntity.value || !qidInput.value.trim()) return;
-      // Laden schliesst alle Suchergebnis-Listen (FactGrid + Wikidata + GND)
+      // Laden schliesst alle Suchergebnis-Listen (FactGrid + Wikidata + GND + Besucherbuch)
       closeFgSearch();
       closeWdSearch();
       closeGndSearch();
+      closeBbSearch();
       loadLoading.value = true;
       loadError.value = "";
       sitelinkWarnings.value = [];
@@ -274,8 +284,8 @@ export default {
     }
 
     async function runSearches() {
-      // Alle Suchen (FactGrid + Wikidata + GND) parallel asynchron ausloesen
-      await Promise.all([searchExternal(), searchLocal(), searchGnd()]);
+      // Alle Suchen (FactGrid + Wikidata + GND + Besucherbuch) parallel asynchron ausloesen
+      await Promise.all([searchExternal(), searchLocal(), searchGnd(), searchBesucherbuch()]);
     }
 
     async function searchExternal() {
@@ -504,6 +514,59 @@ export default {
       }
     }
 
+    async function searchBesucherbuch() {
+      // Priorität: searchText (aus dem search-wrap) > qidLabel > qidInput
+      const query = searchText.value.trim() || qidLabel.value.trim() || qidInput.value.trim();
+      if (!query) return;
+
+      bbSearchQuery.value = query;
+      bbSearchActive.value = true;
+      bbSearchLoading.value = true;
+      bbSearchError.value = "";
+      bbResults.value = [];
+      try {
+        const data = await apiFetch(
+          `/api/besucherbuch-search?q=${encodeURIComponent(query)}&limit=50`,
+        );
+        bbResults.value = data.results || [];
+        bbTotalHits.value = data.totalhits ?? 0;
+      } catch (e) {
+        bbSearchError.value = e.message || t("search_failed");
+        bbResults.value = [];
+      } finally {
+        bbSearchLoading.value = false;
+      }
+    }
+
+    function closeBbSearch() {
+      bbSearchActive.value = false;
+      bbResults.value = [];
+      bbSearchError.value = "";
+      bbSearchQuery.value = "";
+      bbTotalHits.value = 0;
+    }
+
+    async function loadBb(result) {
+      if (bbLoadingId.value || loadLoading.value) return;
+      bbLoadingId.value = result.id;
+      try {
+        qidInput.value = result.qid;
+        await load();
+      } finally {
+        bbLoadingId.value = null;
+      }
+    }
+
+    function searchBbAgain(result) {
+      // Ein Treffer ohne FactGrid_QID: das Label als neuen Sucheinstieg
+      // verwenden — loest erneut Suchen in FactGrid/Wikidata/GND und im
+      // lokalen Datendump aus.
+      const term = (result.label || "").trim();
+      if (!term) return;
+      searchText.value = term;
+      runSearches();
+    }
+
     function startNew() {
       qidInput.value = "";
       isNew.value = true;
@@ -626,6 +689,17 @@ export default {
       gndImportingId,
       gndImportError,
       importGnd,
+      searchBesucherbuch,
+      closeBbSearch,
+      loadBb,
+      searchBbAgain,
+      bbResults,
+      bbSearchLoading,
+      bbSearchError,
+      bbSearchActive,
+      bbSearchQuery,
+      bbTotalHits,
+      bbLoadingId,
       closeWdSearch,
       loadMoreWd,
       wdResults,
@@ -822,7 +896,44 @@ export default {
             </div>
           </div>
 
-          <template v-if="selectedEntity && (isNew || loadedData) && !fgSearchActive && !wdSearchActive && !gndSearchActive">
+          <div v-if="bbSearchActive" class="card bb-search-results">
+            <div class="bb-search-header">
+              <h3>{{ t('besucherbuch_search_results_heading', { query: bbSearchQuery }) }}</h3>
+              <button class="icon-btn" @click="closeBbSearch" :title="t('search_cancel')">
+                <icon name="x" />
+              </button>
+            </div>
+            <p v-if="bbSearchLoading" class="bb-search-status">{{ t('besucherbuch_search_loading') }}</p>
+            <p v-else-if="bbSearchError" class="bb-search-status error">{{ bbSearchError }}</p>
+            <p v-else-if="!bbResults.length" class="bb-search-status">{{ t('besucherbuch_search_no_results') }}</p>
+            <ul v-else class="bb-result-list">
+              <li v-for="r in bbResults" :key="r.id" class="bb-result-item">
+                <a v-if="r.qid" :href="'https://database.factgrid.de/entity/' + r.qid" target="_blank" rel="noopener noreferrer" class="bb-result-link">
+                  <span class="bb-result-label">{{ r.label }}</span>
+                  <span class="bb-result-id">({{ r.qid }})</span>
+                </a>
+                <span v-else class="bb-result-link">
+                  <span class="bb-result-label">{{ r.label }}</span>
+                  <span class="bb-result-id">({{ r.id }})</span>
+                </span>
+                <button v-if="r.qid" class="secondary outline bb-load-btn"
+                        :disabled="!selectedEntity || bbLoadingId !== null || loadLoading"
+                        @click="loadBb(r)">
+                  {{ bbLoadingId === r.id ? t("factgrid_loading_item") : t("entity_load_button") }}
+                </button>
+                <button v-else class="secondary outline bb-search-btn"
+                        @click="searchBbAgain(r)">
+                  {{ t("entity_search_external") }}
+                </button>
+                <span v-if="r.description" class="bb-result-desc">{{ r.description }}</span>
+              </li>
+            </ul>
+            <div v-if="bbResults.length" class="bb-search-footer">
+              <span class="bb-search-count">{{ t('besucherbuch_search_count', { shown: bbResults.length, total: bbTotalHits }) }}</span>
+            </div>
+          </div>
+
+          <template v-if="selectedEntity && (isNew || loadedData) && !fgSearchActive && !wdSearchActive && !gndSearchActive && !bbSearchActive">
             <h3>{{ isNew ? t('entity_new_heading', { name: getEntityLabel(selectedEntity) }) : t('entity_loaded_heading', { name: getEntityLabel(selectedEntity), qid: loadedQid }) }}</h3>
 
             <div v-if="simpleFields.length" class="card">
