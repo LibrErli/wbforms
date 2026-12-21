@@ -130,6 +130,31 @@ export default {
     // Collapse state of the external search result cards (header stays visible).
     const searchCollapsed = reactive({ fg: false, wd: false, gnd: false, ld: false });
 
+    // Copy-to-clipboard feedback: tracks which value was recently copied so the
+    // icon can briefly switch to a check mark.
+    const copiedKey = ref("");
+    let copiedTimer = null;
+
+    async function copyToClipboard(key, value) {
+      try {
+        await navigator.clipboard.writeText(value);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = value;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      copiedKey.value = key;
+      clearTimeout(copiedTimer);
+      copiedTimer = setTimeout(() => {
+        copiedKey.value = "";
+      }, 1500);
+    }
+
     function parseFormUrl() {
       const parts = window.location.pathname.split("/").filter(Boolean);
       if (parts[0] !== "form") return null;
@@ -1079,6 +1104,8 @@ export default {
       searchCollapsed,
       resizingSearch,
       startSearchResize,
+      copiedKey,
+      copyToClipboard,
       };
   },
   template: `
@@ -1194,10 +1221,18 @@ export default {
             <p v-else-if="!fgResults.length" class="fg-search-status">{{ t('factgrid_search_no_results') }}</p>
             <ul v-else class="fg-result-list">
               <li v-for="r in fgResults" :key="r.id" class="fg-result-item">
-                <a :href="'https://database.factgrid.de/entity/' + r.id" target="_blank" rel="noopener noreferrer" class="fg-result-link">
-                  <span class="fg-result-label">{{ r.label }}</span>
-                  <span class="fg-result-id">({{ r.id }})</span>
-                </a>
+                <div class="fg-result-link">
+                  <a :href="'https://database.factgrid.de/entity/' + r.id" target="_blank" rel="noopener noreferrer" class="fg-result-label-link">
+                    <span class="fg-result-label">{{ r.label }}</span>
+                  </a>
+                  <button class="icon-btn result-copy-btn" type="button"
+                          @click="copyToClipboard('fg-label-' + r.id, r.label || r.id)"
+                          :title="t('result_copy_label')">
+                    <icon :name="copiedKey === 'fg-label-' + r.id ? 'check' : 'copy'" :size="13" />
+                  </button>
+                  <span class="fg-result-id" @dblclick="copyToClipboard('fg-id-' + r.id, r.id)"
+                        :title="t('result_copy_id_hint')">({{ r.id }})</span>
+                </div>
                 <span v-if="r.description" class="fg-result-desc">{{ r.description }}</span>
                 <button class="secondary outline fg-load-btn"
                         :disabled="!selectedEntity || fgLoadingId !== null || loadLoading"
@@ -1240,10 +1275,18 @@ export default {
             <p v-else-if="!wdResults.length" class="wd-search-status">{{ t('wikidata_search_no_results') }}</p>
             <ul v-else class="wd-result-list">
               <li v-for="r in wdResults" :key="r.id" class="wd-result-item">
-                <a :href="'https://www.wikidata.org/wiki/' + r.id" target="_blank" rel="noopener noreferrer" class="wd-result-link">
-                  <span class="wd-result-label">{{ r.label }}</span>
-                  <span class="wd-result-id">({{ r.id }})</span>
-                </a>
+                <div class="wd-result-link">
+                  <a :href="'https://www.wikidata.org/wiki/' + r.id" target="_blank" rel="noopener noreferrer" class="wd-result-label-link">
+                    <span class="wd-result-label">{{ r.label }}</span>
+                  </a>
+                  <button class="icon-btn result-copy-btn" type="button"
+                          @click="copyToClipboard('wd-label-' + r.id, r.label || r.id)"
+                          :title="t('result_copy_label')">
+                    <icon :name="copiedKey === 'wd-label-' + r.id ? 'check' : 'copy'" :size="13" />
+                  </button>
+                  <span class="wd-result-id" @dblclick="copyToClipboard('wd-id-' + r.id, r.id)"
+                        :title="t('result_copy_id_hint')">({{ r.id }})</span>
+                </div>
                 <span v-if="r.description" class="wd-result-desc">{{ r.description }}</span>
                 <button class="secondary outline wd-import-btn"
                         :disabled="wdImportingId !== null"
@@ -1286,10 +1329,18 @@ export default {
             <p v-else-if="!gndResults.length && !gndSearchLoading && !gndSearchError" class="gnd-search-status">{{ t('gnd_search_no_results') }}</p>
             <ul v-else-if="gndResults.length" class="gnd-result-list">
               <li v-for="r in gndResults" :key="r.id" class="gnd-result-item">
-                <a :href="'https://lobid.org/gnd/' + r.id" target="_blank" rel="noopener noreferrer" class="gnd-result-link">
-                  <span class="gnd-result-label">{{ r.label }}</span>
-                  <span class="gnd-result-id">({{ r.id }})</span>
-                </a>
+                <div class="gnd-result-link">
+                  <a :href="'https://lobid.org/gnd/' + r.id" target="_blank" rel="noopener noreferrer" class="gnd-result-label-link">
+                    <span class="gnd-result-label">{{ r.label }}</span>
+                  </a>
+                  <button class="icon-btn result-copy-btn" type="button"
+                          @click="copyToClipboard('gnd-label-' + r.id, r.label || r.id)"
+                          :title="t('result_copy_label')">
+                    <icon :name="copiedKey === 'gnd-label-' + r.id ? 'check' : 'copy'" :size="13" />
+                  </button>
+                  <span class="gnd-result-id" @dblclick="copyToClipboard('gnd-id-' + r.id, r.id)"
+                        :title="t('result_copy_id_hint')">({{ r.id }})</span>
+                </div>
                 <span v-if="r.types && r.types.length" class="gnd-result-types">
                   <span v-for="ty in r.types" :key="ty" class="gnd-type-chip">{{ ty }}</span>
                 </span>
@@ -1369,15 +1420,31 @@ export default {
             <ul v-else class="ld-result-list">
               <li v-for="r in ldFilteredResults" :key="r.id" class="ld-result-item">
                 <div class="ld-result-title">
-                  <a v-if="r.qid" :href="'https://database.factgrid.de/entity/' + r.qid" target="_blank" rel="noopener noreferrer" class="ld-result-link">
-                    <span class="ld-result-label">{{ r.label }}</span>
-                    <span class="ld-result-id">({{ r.qid }})</span>
-                  </a>
-                  <a v-else href="#" class="ld-result-link ld-result-no-qid" @click.prevent="toggleLdDetails(r)"
-                     :title="ldExpandedId === r.id ? t('local_data_collapse') : t('local_data_expand')">
-                    <span class="ld-result-label">{{ r.label }}</span>
-                    <span class="ld-result-id">({{ r.id }})</span>
-                  </a>
+                  <template v-if="r.qid">
+                    <a :href="'https://database.factgrid.de/entity/' + r.qid" target="_blank" rel="noopener noreferrer" class="ld-result-label-link">
+                      <span class="ld-result-label">{{ r.label }}</span>
+                    </a>
+                    <button class="icon-btn result-copy-btn" type="button"
+                            @click="copyToClipboard('ld-label-' + r.id, r.label || r.qid)"
+                            :title="t('result_copy_label')">
+                      <icon :name="copiedKey === 'ld-label-' + r.id ? 'check' : 'copy'" :size="13" />
+                    </button>
+                    <span class="ld-result-id" @dblclick="copyToClipboard('ld-qid-' + r.id, r.qid)"
+                          :title="t('result_copy_id_hint')">({{ r.qid }})</span>
+                  </template>
+                  <template v-else>
+                    <a href="#" class="ld-result-label-link ld-result-no-qid" @click.prevent="toggleLdDetails(r)"
+                       :title="ldExpandedId === r.id ? t('local_data_collapse') : t('local_data_expand')">
+                      <span class="ld-result-label">{{ r.label }}</span>
+                    </a>
+                    <button class="icon-btn result-copy-btn" type="button"
+                            @click="copyToClipboard('ld-label-' + r.id, r.label || r.id)"
+                            :title="t('result_copy_label')">
+                      <icon :name="copiedKey === 'ld-label-' + r.id ? 'check' : 'copy'" :size="13" />
+                    </button>
+                    <span class="ld-result-id" @dblclick="copyToClipboard('ld-id-' + r.id, r.id)"
+                          :title="t('result_copy_id_hint')">({{ r.id }})</span>
+                  </template>
                   <button
                     class="icon-btn ld-edit-btn"
                     type="button"

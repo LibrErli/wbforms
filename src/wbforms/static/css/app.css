@@ -839,9 +839,11 @@ dialog article { max-width: 760px; }
   display: inline-flex;
   align-items: baseline;
   gap: 0.4rem;
+}
+.wd-result-label-link, .fg-result-label-link, .gnd-result-label-link, .ld-result-label-link {
   text-decoration: none;
 }
-.wd-result-link:hover, .fg-result-link:hover, .gnd-result-link:hover, .ld-result-link:hover {
+.wd-result-label-link:hover, .fg-result-label-link:hover, .gnd-result-label-link:hover, .ld-result-label-link:hover {
   text-decoration: underline;
 }
 .wd-result-label, .fg-result-label, .gnd-result-label, .ld-result-label {
@@ -850,6 +852,24 @@ dialog article { max-width: 760px; }
 .wd-result-id, .fg-result-id, .gnd-result-id, .ld-result-id {
   font-size: 0.8em;
   color: var(--muted-color);
+  cursor: text;
+}
+.wd-result-id:hover, .fg-result-id:hover, .gnd-result-id:hover, .ld-result-id:hover {
+  color: var(--primary-color);
+}
+.result-copy-btn {
+  padding: 0.1rem;
+  margin: 0;
+  width: auto;
+  height: auto;
+  line-height: 1;
+  color: var(--muted-color);
+  opacity: 0.6;
+  vertical-align: baseline;
+}
+.result-copy-btn:hover {
+  opacity: 1;
+  color: var(--primary-color);
 }
 .wd-result-desc, .fg-result-desc, .gnd-result-desc, .ld-result-desc {
   grid-area: desc;
@@ -1058,7 +1078,7 @@ dialog article { max-width: 760px; }
   align-items: baseline;
   gap: 0.35rem;
 }
-.ld-result-title .ld-result-link {
+.ld-result-title .ld-result-label-link {
   grid-area: auto;
 }
 .ld-edit-btn {
@@ -1153,7 +1173,7 @@ dialog article { max-width: 760px; }
 /* Entries without FactGrid_QID keep the normal text colour (black) so they
    are visually distinct from entries already linked in FactGrid, while the
    label stays clickable to toggle the inline details (hover underline). */
-.ld-result-link.ld-result-no-qid {
+.ld-result-label-link.ld-result-no-qid {
   color: inherit;
 }
 
