@@ -25,11 +25,35 @@
   --pico-secondary:        #1da353 !important;
 }
 
-/* ----- Pico density overrides ---------------------------------------------- */
+/* ----- Sticky Footer Layout ------------------------------------------------ */
+
+html, body {
+  height: 100%;
+}
 
 body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
   background: var(--bg-soft);
 }
+
+#app {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Content-Bereich füllt den verfügbaren Platz, Footer steht danach */
+#app > :not(footer) {
+  flex: 1 0 auto;
+}
+
+#app > footer {
+  flex-shrink: 0;
+}
+
+/* ----- Pico density overrides ---------------------------------------------- */
 
 /* Pico defaults give every form control a tall comfortable rhythm; the editor
    shows dozens of fields per page, so we trim it. */
@@ -58,7 +82,6 @@ label {
 .app-shell {
   display: grid;
   grid-template-rows: var(--app-bar-h) 1fr;
-  min-height: 100vh;
 }
 
 .app-bar {
@@ -161,6 +184,54 @@ label {
   background: var(--card-background-color);
   border: 1px solid var(--muted-border-color);
   border-radius: var(--border-radius);
+}
+
+/* Resize-Handle am rechten Rand der Rail — zieht die Trennlinie zwischen
+   Rail und Main-Pane. Breite wird per JS an .editor-layout gesetzt. */
+.rail-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -5px;
+  width: 10px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 20;
+  background: transparent;
+  transition: background 0.15s;
+}
+.rail-resize-handle:hover,
+.rail-resize-handle.dragging {
+  background: var(--primary);
+  opacity: 0.25;
+}
+
+/* Rail collapse / expand — display:none entfernt die Rail komplett aus dem
+   Grid-Fluss, damit sie keine Höhe mehr erzwingt (leerraum unter main-pane). */
+.rail.collapsed {
+  display: none;
+}
+.rail-collapse-btn {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 5;
+}
+.rail-expand-btn {
+  align-self: flex-start;
+  margin-bottom: 0.5rem;
+  width: auto;
+  height: auto;
+  padding: 0.45rem 0.7rem;
+  background: var(--card-background-color);
+  border: 1px solid var(--muted-border-color);
+  border-radius: var(--border-radius);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+  color: var(--primary);
+  gap: 0.4rem;
+}
+.rail-expand-btn:hover {
+  border-color: var(--primary);
+  background: var(--primary-background);
 }
 .rail .rail-field {
   display: flex;
@@ -656,16 +727,73 @@ dialog article { max-width: 760px; }
 
 /* ----- External search results (Wikidata + FactGrid + GND + Besucherbuch) ---- */
 
-.wd-search-results, .fg-search-results, .gnd-search-results, .bb-search-results {
+/* Header action buttons (collapse + close) grouped on the right */
+.search-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: 0 0 auto;
+}
+/* Chevron points up while expanded (click collapses), down while collapsed —
+   same pattern as the Besucherbuch info modal. */
+.search-collapse-btn svg.chevron-up {
+  transform: rotate(180deg);
+}
+/* Collapsed card: only the header stays visible, no scroll area */
+.wd-search-results.collapsed, .fg-search-results.collapsed,
+.gnd-search-results.collapsed, .bb-search-results.collapsed {
+  max-height: none;
+  overflow: visible;
+}
+.wd-search-results.collapsed > :not(.wd-search-header),
+.fg-search-results.collapsed > :not(.fg-search-header),
+.gnd-search-results.collapsed > :not(.gnd-search-header),
+.bb-search-results.collapsed > :not(.bb-search-header) {
+  display: none;
+}
+
+/* Wrapper carries the margin and hosts the bottom resize handle, so the
+   handle is not clipped by the card's own overflow. */
+.search-card-wrap {
+  position: relative;
   margin-bottom: 1rem;
-  max-height: 40vh;
-  overflow-y: scroll;
+}
+.wd-search-results, .fg-search-results, .gnd-search-results, .bb-search-results {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--search-h, 40vh);
+  overflow: hidden;
+}
+/* Only the body scrolls; the header stays fixed at the top of the card. */
+.search-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* Horizontal resize handle at the bottom edge of a search card.
+   Height is stored per card as --search-h (inline), default 40vh. */
+.search-resize-handle {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -5px;
+  height: 10px;
+  cursor: row-resize;
+  z-index: 20;
+  background: transparent;
+  transition: background 0.15s;
+}
+.search-resize-handle:hover,
+.search-resize-handle.dragging {
+  background: var(--primary);
+  opacity: 0.25;
 }
 .wd-search-header, .fg-search-header, .gnd-search-header, .bb-search-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  flex-shrink: 0;
 }
 .wd-search-header h3, .fg-search-header h3, .gnd-search-header h3, .bb-search-header h3 {
   margin: 0;

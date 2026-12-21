@@ -101,6 +101,9 @@ export default {
     const bbInfoEntry = ref(null);
     const bbInfoOpen = ref(false);
 
+    // Collapse state of the external search result cards (header stays visible).
+    const searchCollapsed = reactive({ fg: false, wd: false, gnd: false, bb: false });
+
     function parseFormUrl() {
       const parts = window.location.pathname.split("/").filter(Boolean);
       if (parts[0] !== "form") return null;
@@ -304,6 +307,7 @@ export default {
 
       wdSearchQuery.value = query;
       wdSearchActive.value = true;
+      searchCollapsed.wd = false;
       wdSearchLoading.value = true;
       wdSearchError.value = "";
       wdImportError.value = "";
@@ -358,6 +362,7 @@ export default {
 
       fgSearchQuery.value = query;
       fgSearchActive.value = true;
+      searchCollapsed.fg = false;
       fgSearchLoading.value = true;
       fgSearchError.value = "";
       fgResults.value = [];
@@ -421,6 +426,7 @@ export default {
 
       gndSearchQuery.value = query;
       gndSearchActive.value = true;
+      searchCollapsed.gnd = false;
       gndSearchLoading.value = true;
       gndSearchError.value = "";
       gndResults.value = [];
@@ -530,6 +536,7 @@ export default {
 
       bbSearchQuery.value = query;
       bbSearchActive.value = true;
+      searchCollapsed.bb = false;
       bbSearchLoading.value = true;
       bbSearchError.value = "";
       bbResults.value = [];
@@ -632,6 +639,79 @@ export default {
     function logout() {
       localStorage.removeItem("token");
       emit("logout");
+    }
+
+    // --- Rail width resizing ---
+    const isResizingRail = ref(false);
+
+    function startRailResize(e) {
+      e.preventDefault();
+      isResizingRail.value = true;
+      document.addEventListener("mousemove", onRailResize);
+      document.addEventListener("mouseup", stopRailResize);
+    }
+
+    function onRailResize(e) {
+      if (!isResizingRail.value) return;
+      const layout = document.querySelector(".editor-layout");
+      if (!layout) return;
+      const rect = layout.getBoundingClientRect();
+      const padLeft = parseFloat(getComputedStyle(layout).paddingLeft) || 0;
+      const raw = e.clientX - rect.left - padLeft;
+      const w = Math.max(200, Math.min(600, raw));
+      layout.style.gridTemplateColumns = `${w}px 1fr`;
+    }
+
+    function stopRailResize() {
+      isResizingRail.value = false;
+      document.removeEventListener("mousemove", onRailResize);
+      document.removeEventListener("mouseup", stopRailResize);
+    }
+
+    // --- Rail collapse / expand ---
+    const isRailCollapsed = ref(false);
+    const lastRailWidth = ref(280);
+
+    function toggleRail() {
+      const layout = document.querySelector(".editor-layout");
+      if (!layout) return;
+      if (isRailCollapsed.value) {
+        layout.style.gridTemplateColumns = `${lastRailWidth.value}px 1fr`;
+        isRailCollapsed.value = false;
+      } else {
+        const cols = getComputedStyle(layout).gridTemplateColumns;
+        const w = parseFloat(cols.split(" ")[0]) || 280;
+        lastRailWidth.value = w;
+        layout.style.gridTemplateColumns = "1fr";
+        isRailCollapsed.value = true;
+      }
+    }
+
+    // --- Search card height resizing (handle at the bottom edge) ---
+    const resizingSearch = ref(null);
+
+    function startSearchResize(e, key) {
+      e.preventDefault();
+      resizingSearch.value = key;
+      document.addEventListener("mousemove", onSearchResize);
+      document.addEventListener("mouseup", stopSearchResize);
+    }
+
+    function onSearchResize(e) {
+      const key = resizingSearch.value;
+      if (!key) return;
+      const card = document.querySelector(`.${key}-search-results`);
+      if (!card) return;
+      const rect = card.getBoundingClientRect();
+      const maxH = window.innerHeight - rect.top - 60;
+      const h = Math.max(140, Math.min(maxH, e.clientY - rect.top));
+      card.style.setProperty("--search-h", `${h}px`);
+    }
+
+    function stopSearchResize() {
+      resizingSearch.value = null;
+      document.removeEventListener("mousemove", onSearchResize);
+      document.removeEventListener("mouseup", stopSearchResize);
     }
 
     onMounted(async () => {
@@ -744,6 +824,13 @@ export default {
       wdImportError,
       importWd,
       getEntityLabel,
+      isResizingRail,
+      startRailResize,
+      isRailCollapsed,
+      toggleRail,
+      searchCollapsed,
+      resizingSearch,
+      startSearchResize,
       };
   },
   template: `
@@ -768,7 +855,10 @@ export default {
       </header>
 
       <main class="editor-layout">
-        <aside class="rail">
+        <aside class="rail" :class="{ collapsed: isRailCollapsed }">
+          <button class="icon-btn rail-collapse-btn" @click="toggleRail" :title="t('rail_collapse')">
+            <icon name="chevronLeft" />
+          </button>
           <div class="rail-field">
             <label>{{ t('entity_type_label') }}</label>
             <select v-model="selectedEntityName">
@@ -815,9 +905,13 @@ export default {
             <button class="secondary outline" :title="'Suche in Deutsche Biografie'" @click="openExternalSearch('bio')" :disabled="!qidLabel.trim() && !qidInput.trim() && !searchText.trim()"><span>Deutsche Biographie</span></button>
             <button class="secondary outline" :title="'Suche in Wikipedia'" @click="openExternalSearch('wiki')" :disabled="!qidLabel.trim() && !qidInput.trim() && !searchText.trim()"><span>Wikipedia</span></button>
           </div>
+          <div class="rail-resize-handle" :class="{ dragging: isResizingRail }" @mousedown="startRailResize"></div>
         </aside>
 
         <section class="main-pane">
+          <button v-if="isRailCollapsed" class="icon-btn rail-expand-btn" @click="toggleRail" :title="t('rail_expand')">
+            <icon name="chevronRight" />
+          </button>
           <div v-if="loadError" class="error-banner">{{ loadError }}</div>
           <div v-if="success" class="success-banner">{{ success }}</div>
           <div v-if="sitelinkWarnings.length" class="warning-banner">
@@ -827,13 +921,20 @@ export default {
             </ul>
           </div>
 
-          <div v-if="fgSearchActive" class="card fg-search-results">
+          <div v-if="fgSearchActive" class="search-card-wrap">
+          <div class="card fg-search-results" :class="{ collapsed: searchCollapsed.fg }">
             <div class="fg-search-header">
               <h3>{{ t('factgrid_search_results_heading', { query: fgSearchQuery }) }}</h3>
-              <button class="icon-btn" @click="closeFgSearch" :title="t('search_cancel')">
-                <icon name="x" />
-              </button>
+              <span class="search-header-actions">
+                <button class="icon-btn search-collapse-btn" @click="searchCollapsed.fg = !searchCollapsed.fg" :title="searchCollapsed.fg ? t('panel_expand') : t('panel_collapse')">
+                  <icon name="chevron" :size="14" :class="{ 'chevron-up': !searchCollapsed.fg }" />
+                </button>
+                <button class="icon-btn" @click="closeFgSearch" :title="t('search_cancel')">
+                  <icon name="x" />
+                </button>
+              </span>
             </div>
+            <div class="search-body">
             <p v-if="fgSearchLoading" class="fg-search-status">{{ t('factgrid_search_loading') }}</p>
             <p v-else-if="fgSearchError" class="fg-search-status error">{{ fgSearchError }}</p>
             <p v-else-if="!fgResults.length" class="fg-search-status">{{ t('factgrid_search_no_results') }}</p>
@@ -857,15 +958,25 @@ export default {
                 {{ fgLoadingMore ? t('factgrid_search_loading') : t('factgrid_search_load_more') }}
               </button>
             </div>
+            </div>
+          </div>
+          <div v-if="!searchCollapsed.fg" class="search-resize-handle" :class="{ dragging: resizingSearch === 'fg' }" @mousedown="startSearchResize($event, 'fg')"></div>
           </div>
 
-          <div v-if="wdSearchActive" class="card wd-search-results">
+          <div v-if="wdSearchActive" class="search-card-wrap">
+          <div class="card wd-search-results" :class="{ collapsed: searchCollapsed.wd }">
             <div class="wd-search-header">
               <h3>{{ t('wikidata_search_results_heading', { query: wdSearchQuery }) }}</h3>
-              <button class="icon-btn" @click="closeWdSearch" :title="t('search_cancel')">
-                <icon name="x" />
-              </button>
+              <span class="search-header-actions">
+                <button class="icon-btn search-collapse-btn" @click="searchCollapsed.wd = !searchCollapsed.wd" :title="searchCollapsed.wd ? t('panel_expand') : t('panel_collapse')">
+                  <icon name="chevron" :size="14" :class="{ 'chevron-up': !searchCollapsed.wd }" />
+                </button>
+                <button class="icon-btn" @click="closeWdSearch" :title="t('search_cancel')">
+                  <icon name="x" />
+                </button>
+              </span>
             </div>
+            <div class="search-body">
             <p v-if="wdSearchLoading" class="wd-search-status">{{ t('wikidata_search_loading') }}</p>
             <p v-else-if="wdSearchError" class="wd-search-status error">{{ wdSearchError }}</p>
             <p v-if="wdImportError" class="wd-search-status error">{{ wdImportError }}</p>
@@ -890,15 +1001,25 @@ export default {
                 {{ wdLoadingMore ? t('wikidata_search_loading') : t('wikidata_search_load_more') }}
               </button>
             </div>
+            </div>
+          </div>
+          <div v-if="!searchCollapsed.wd" class="search-resize-handle" :class="{ dragging: resizingSearch === 'wd' }" @mousedown="startSearchResize($event, 'wd')"></div>
           </div>
 
-          <div v-if="gndSearchActive" class="card gnd-search-results">
+          <div v-if="gndSearchActive" class="search-card-wrap">
+          <div class="card gnd-search-results" :class="{ collapsed: searchCollapsed.gnd }">
             <div class="gnd-search-header">
               <h3>{{ t('gnd_search_results_heading', { query: gndSearchQuery }) }}</h3>
-              <button class="icon-btn" @click="closeGndSearch" :title="t('search_cancel')">
-                <icon name="x" />
-              </button>
+              <span class="search-header-actions">
+                <button class="icon-btn search-collapse-btn" @click="searchCollapsed.gnd = !searchCollapsed.gnd" :title="searchCollapsed.gnd ? t('panel_expand') : t('panel_collapse')">
+                  <icon name="chevron" :size="14" :class="{ 'chevron-up': !searchCollapsed.gnd }" />
+                </button>
+                <button class="icon-btn" @click="closeGndSearch" :title="t('search_cancel')">
+                  <icon name="x" />
+                </button>
+              </span>
             </div>
+            <div class="search-body">
             <p v-if="gndSearchLoading" class="gnd-search-status">{{ t('gnd_search_loading') }}</p>
             <p v-else-if="gndSearchError" class="gnd-search-status error">{{ gndSearchError }}</p>
             <p v-if="gndImportError" class="gnd-search-status error">{{ gndImportError }}</p>
@@ -929,15 +1050,25 @@ export default {
                 {{ gndLoadingMore ? t('gnd_search_loading') : t('gnd_search_load_more') }}
               </button>
             </div>
+            </div>
+          </div>
+          <div v-if="!searchCollapsed.gnd" class="search-resize-handle" :class="{ dragging: resizingSearch === 'gnd' }" @mousedown="startSearchResize($event, 'gnd')"></div>
           </div>
 
-          <div v-if="bbSearchActive" class="card bb-search-results">
+          <div v-if="bbSearchActive" class="search-card-wrap">
+          <div class="card bb-search-results" :class="{ collapsed: searchCollapsed.bb }">
             <div class="bb-search-header">
               <h3>{{ t('besucherbuch_search_results_heading', { query: bbSearchQuery }) }}</h3>
-              <button class="icon-btn" @click="closeBbSearch" :title="t('search_cancel')">
-                <icon name="x" />
-              </button>
+              <span class="search-header-actions">
+                <button class="icon-btn search-collapse-btn" @click="searchCollapsed.bb = !searchCollapsed.bb" :title="searchCollapsed.bb ? t('panel_expand') : t('panel_collapse')">
+                  <icon name="chevron" :size="14" :class="{ 'chevron-up': !searchCollapsed.bb }" />
+                </button>
+                <button class="icon-btn" @click="closeBbSearch" :title="t('search_cancel')">
+                  <icon name="x" />
+                </button>
+              </span>
             </div>
+            <div class="search-body">
             <p v-if="bbSearchLoading" class="bb-search-status">{{ t('besucherbuch_search_loading') }}</p>
             <p v-else-if="bbSearchError" class="bb-search-status error">{{ bbSearchError }}</p>
             <p v-else-if="!bbResults.length" class="bb-search-status">{{ t('besucherbuch_search_no_results') }}</p>
@@ -975,6 +1106,9 @@ export default {
             <div v-if="bbResults.length" class="bb-search-footer">
               <span class="bb-search-count">{{ t('besucherbuch_search_count', { shown: bbResults.length, total: bbTotalHits }) }}</span>
             </div>
+            </div>
+          </div>
+          <div v-if="!searchCollapsed.bb" class="search-resize-handle" :class="{ dragging: resizingSearch === 'bb' }" @mousedown="startSearchResize($event, 'bb')"></div>
           </div>
 
           <template v-if="selectedEntity && (isNew || loadedData) && !fgSearchActive && !wdSearchActive && !gndSearchActive && !bbSearchActive">
