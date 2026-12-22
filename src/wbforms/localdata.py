@@ -17,10 +17,13 @@ Startup sync (YAML <-> DB), called from the app lifespan in main.py:
 - source removed from YAML-> deactivated (`active=0`), links are kept in case
                              the source reappears; searches filter `active=1`
 
-Search semantics deliberately stay a Python `casefold` substring filter over
-the raw row values (parity with the old in-memory search): SQLite `LIKE` is
-only ASCII-case-insensitive and would break umlaut search. FTS5 is a possible
-later addition with different (token-based) semantics.
+Search semantics deliberately stay a Python `casefold` filter over the raw
+row values (parity with the old in-memory search): SQLite `LIKE` is only
+ASCII-case-insensitive and would break umlaut search. The query is split on
+whitespace and every token must match as a substring in at least one column
+(AND, tokens may match in different columns) — see
+`api/frontend.py::_local_data_row_matches`. FTS5 is a possible later addition
+with different (token-based) semantics.
 
 The database file is the only persistence of the QID links — back it up.
 Single-writer assumption: WAL + busy_timeout mitigate concurrent access, but

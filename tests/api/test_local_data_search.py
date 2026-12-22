@@ -262,6 +262,44 @@ class TestLocalDataSearch(LocalDataDBTestBase):
         self.assertEqual([r["id"] for r in group["results"]], ["#1", "#2"])
         self.assertEqual([r["row_key"] for r in group["results"]], ["#1", "#2"])
 
+    def test_multi_token_query_and_semantics(self):
+        """Whitespace-split tokens must ALL match (substring, any column)."""
+        self._setup_source(
+            [
+                _rec(
+                    Dump_ID="Tab065",
+                    Label="Just. A. Wustemann",
+                    Vorname="Just. A.?",
+                    Nachname_straight="Wustemann",
+                ),
+                _rec(Dump_ID="Tab001", Label="da Silva"),
+                _rec(Dump_ID="Tab002", Label="August Fryderyk Moszynski"),
+            ]
+        )
+        # "just wustemann" is no substring of "just. a. wustemann", but both
+        # tokens match individually -> hit (the reported search problem)
+        result = self._search(q="Just Wustemann", limit=50)
+        group = self._group(result, "besucherbuch")
+        self.assertEqual([r["id"] for r in group["results"]], ["Tab065"])
+        # case-insensitive per token
+        result = self._search(q="JUST WUSTEMANN", limit=50)
+        self.assertEqual([r["id"] for r in self._group(result, "besucherbuch")["results"]], ["Tab065"])
+        # AND, not OR: no row contains both tokens
+        result = self._search(q="Just Moszynski", limit=50)
+        self.assertEqual(self._group(result, "besucherbuch")["totalhits"], 0)
+        # single-token substring behaviour is unchanged
+        result = self._search(q="Wusteman", limit=50)
+        self.assertEqual([r["id"] for r in self._group(result, "besucherbuch")["results"]], ["Tab065"])
+
+    def test_multi_token_query_tokens_may_match_in_different_columns(self):
+        self._setup_source(
+            [_rec(Dump_ID="Tab009", Label="", Vorname="Francisco", Nachname_straight="d'Estacheria")]
+        )
+        # no single column contains both tokens; Vorname + Nachname_straight do
+        result = self._search(q="Francisco Estacheria", limit=50)
+        group = self._group(result, "besucherbuch")
+        self.assertEqual([r["id"] for r in group["results"]], ["Tab009"])
+
     def test_limit_caps_results_but_totalhits_reports_all(self):
         self._setup_source([_rec(Dump_ID=f"Tab{i:03d}", Label=f"Person {i}") for i in range(1, 6)])
         result = self._search(q="Person", limit=2)

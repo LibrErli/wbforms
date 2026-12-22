@@ -671,19 +671,34 @@ def _local_data_result_with_key(source: LocalDataSource, row: dict) -> dict:
     return result
 
 
+def _local_data_row_matches(data: dict, tokens: list[str]) -> bool:
+    """AND match of casefolded query tokens against one row's raw values.
+
+    Every token must appear as a substring in at least one non-empty column
+    value; tokens may match in different columns, so "Just Wustemann" finds
+    "Just. A. Wustemann". An empty token list matches everything (unfiltered
+    listing).
+    """
+    if not tokens:
+        return True
+    values = [v.casefold() for v in data.values() if v]
+    return all(any(token in v for v in values) for token in tokens)
+
+
 @router.get("/api/local-data-search")
 def local_data_search(
     q: str = Query(""),
     limit: int = Query(50, ge=1, le=500),
 ) -> dict:
-    """Search all active local data sources (case-insensitive substring match
-    across all columns) and return the results grouped per source — this backs
-    the tabbed "Lokale Daten" search card in the SPA.
+    """Search all active local data sources and return the results grouped
+    per source — this backs the tabbed "Lokale Daten" search card in the SPA.
 
-    Reads from the SQLite local data DB (wbforms.localdata), which is synced
-    with the YAML config at startup. The substring filter runs in Python over
-    the raw row values (casefold) to keep exact parity with the previous
-    in-memory search — SQLite LIKE is only ASCII-case-insensitive and would
+    The query is split on whitespace; a row matches when EVERY token appears
+    as a case-insensitive substring in at least one of its column values
+    (tokens may match in different columns). Reads from the SQLite local data
+    DB (wbforms.localdata), which is synced with the YAML config at startup.
+    The filter runs in Python over the raw row values (casefold) to keep
+    umlaut parity — SQLite LIKE is only ASCII-case-insensitive and would
     break umlaut search.
 
     Without a query (empty `q`) all records of every source are listed
@@ -693,13 +708,13 @@ def local_data_search(
     searches; each record additionally carries its `source` id plus
     `dataset_id` and `row_key` for the QID write-back.
     """
-    needle = q.casefold()
+    tokens = [t for t in q.casefold().split() if t]
     out_sources = []
     total_all = 0
     for source in list_active_datasets():
         matches = []
         for row in fetch_rows(source.id):
-            if needle and not any(needle in v.casefold() for v in row["data"].values() if v):
+            if not _local_data_row_matches(row["data"], tokens):
                 continue
             matches.append(_local_data_result_with_key(source, row))
         total_all += len(matches)
