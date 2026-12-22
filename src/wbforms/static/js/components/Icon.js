@@ -24,6 +24,8 @@ const PATHS = {
   external:
     "M15 3h6v6 M10 14 21 3 M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
   copy: "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2",
+  arrowUpDown: "m21 16-4 4-4-4 M17 20V4 M3 8l4-4 4 4 M7 4v16",
+  arrowDownUp: "m3 16 4 4 4-4 M7 20V4 M21 8l-4-4-4 4 M17 4v16",
 };
 
 export default {

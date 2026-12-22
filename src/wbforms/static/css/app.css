@@ -939,6 +939,28 @@ dialog article { max-width: 760px; }
   font-size: 0.9em;
 }
 
+/* Sort controls right-aligned in the tab strip of the local data search
+   card: field <select> plus direction toggle (⇅), only as wide as the
+   selected option needs. */
+.ld-sort-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+  align-self: center;
+  flex-shrink: 0;
+}
+.ld-sort-select {
+  width: auto;
+  max-width: 11rem;
+  margin: 0;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.85em;
+}
+.ld-sort-dir-btn {
+  flex-shrink: 0;
+}
+
 /* Tab strip below the header of the local data search card: one tab per
    configured XLSX source. The active tab's result list is shown; the badge
    carries the hit count. */

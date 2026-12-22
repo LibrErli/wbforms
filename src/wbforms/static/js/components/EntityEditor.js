@@ -109,6 +109,11 @@ export default {
     const ldFilter = ref("");
     const ldFilterOpen = ref(false);
 
+    // Client-side sorting of the active tab's results: a field <select> plus
+    // a direction toggle (⇅) next to it. Empty field = ingest order (unsorted).
+    const ldSortField = ref("");
+    const ldSortAsc = ref(true);
+
     // Inline detail view in the search card: id of the result whose full row
     // is expanded below its description line (one entry at a time).
     const ldExpandedId = ref(null);
@@ -627,6 +632,7 @@ export default {
       Object.keys(ldResults).forEach((k) => { delete ldResults[k]; });
       Object.keys(ldTotalHits).forEach((k) => { delete ldTotalHits[k]; });
       ldFilter.value = "";
+      ldSortField.value = "";
       ldExpandedId.value = null;
       try {
         // One request searches ALL sources; the response is grouped per source.
@@ -660,6 +666,7 @@ export default {
       ldSearchQuery.value = "";
       ldFilter.value = "";
       ldFilterOpen.value = false;
+      ldSortField.value = "";
       ldExpandedId.value = null;
     }
 
@@ -678,6 +685,8 @@ export default {
       ldActiveTab.value = id;
       ldExpandedId.value = null;
       ldFilter.value = "";
+      // Spalten unterscheiden sich je Quelle — Sortierfeld zuruecksetzen.
+      ldSortField.value = "";
     }
 
     // Results of the active tab after applying the client-side filter
@@ -692,6 +701,52 @@ export default {
           .filter(Boolean)
           .some((v) => String(v).toLowerCase().includes(needle)),
       );
+    });
+
+    // Sortable fields of the active tab: the standard display fields plus
+    // every column present in the tab's rows (columns differ per source).
+    const ldSortFields = computed(() => {
+      const cols = new Set();
+      for (const r of ldActiveResults.value) {
+        for (const k of Object.keys(r.fields ?? {})) cols.add(k);
+      }
+      return ["label", "id", "qid", ...[...cols].sort((a, b) => a.localeCompare(b))];
+    });
+
+    function ldSortFieldLabel(field) {
+      if (field === "label") return t("local_data_sort_label");
+      if (field === "id") return t("local_data_sort_id");
+      if (field === "qid") return t("local_data_sort_qid");
+      return field;
+    }
+
+    function ldSortValue(r, field) {
+      if (field === "label" || field === "id" || field === "qid") return r[field];
+      return r.fields?.[field];
+    }
+
+    // Filtered results of the active tab, sorted by the chosen field.
+    // `numeric: true` orders QIDs and IDs naturally (Q9 before Q10);
+    // empty values always sort to the end, regardless of direction.
+    const ldSortedResults = computed(() => {
+      const list = ldFilteredResults.value;
+      const field = ldSortField.value;
+      if (!field) return list;
+      const dir = ldSortAsc.value ? 1 : -1;
+      return [...list].sort((a, b) => {
+        const va = ldSortValue(a, field) ?? "";
+        const vb = ldSortValue(b, field) ?? "";
+        if (!va && !vb) return 0;
+        if (!va) return 1;
+        if (!vb) return -1;
+        return (
+          dir *
+          String(va).localeCompare(String(vb), undefined, {
+            numeric: true,
+            sensitivity: "base",
+          })
+        );
+      });
     });
 
     function toggleLdDetails(result) {
@@ -1101,6 +1156,11 @@ export default {
       ldFilter,
       ldFilterOpen,
       ldFilteredResults,
+      ldSortField,
+      ldSortAsc,
+      ldSortFields,
+      ldSortFieldLabel,
+      ldSortedResults,
       ldExpandedId,
       toggleLdDetails,
       ldShowAll,
@@ -1421,6 +1481,25 @@ export default {
                 {{ ldSourceLabel(s) }}
                 <span v-if="ldTotalHits[s.id] != null" class="ld-tab-count">{{ ldTotalHits[s.id] }}</span>
               </button>
+              <span v-if="ldActiveResults.length" class="ld-sort-controls">
+                <select
+                  v-model="ldSortField"
+                  class="ld-sort-select"
+                  :title="t('local_data_sort_title')"
+                >
+                  <option value="">{{ t('local_data_sort_placeholder') }}</option>
+                  <option v-for="f in ldSortFields" :key="f" :value="f">{{ ldSortFieldLabel(f) }}</option>
+                </select>
+                <button
+                  class="icon-btn ld-sort-dir-btn"
+                  type="button"
+                  :disabled="!ldSortField"
+                  @click="ldSortAsc = !ldSortAsc"
+                  :title="ldSortAsc ? t('local_data_sort_asc') : t('local_data_sort_desc')"
+                >
+                  <icon :name="ldSortAsc ? 'arrowUpDown' : 'arrowDownUp'" :size="14" />
+                </button>
+              </span>
             </div>
             <div v-if="ldFilterOpen" class="ld-filter-row">
               <input
@@ -1440,7 +1519,7 @@ export default {
             <p v-else-if="!ldActiveResults.length" class="ld-search-status">{{ t('local_data_source_no_results') }}</p>
             <p v-else-if="!ldFilteredResults.length" class="ld-search-status">{{ t('local_data_filter_no_results') }}</p>
             <ul v-else class="ld-result-list">
-              <li v-for="r in ldFilteredResults" :key="r.id" class="ld-result-item">
+              <li v-for="r in ldSortedResults" :key="r.id" class="ld-result-item">
                 <div class="ld-result-title">
                   <template v-if="r.qid">
                     <a :href="'https://database.factgrid.de/entity/' + r.qid" target="_blank" rel="noopener noreferrer" class="ld-result-label-link">
